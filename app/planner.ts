@@ -1,7 +1,8 @@
 import { legKey, type WalkingLegs } from './walking';
 import { openingIntervals } from './opening';
 export type Point = { lat: number; lon: number };
-export type Stop = { id: string | number; minutes: number; lat?: number; lon?: number; category: string; openingHours?:string; notBefore?:number;notAfter?:number;meal?:string;finishBy?:number;terminal?:boolean;afterMeal?:string };
+export type Stop = { id: string | number; minutes: number; lat?: number; lon?: number; category: string; openingHours?:string; notBefore?:number;notAfter?:number;meal?:string;finishBy?:number;terminal?:boolean;afterMeal?:string;
+  /** An extra suggestion: dropped before any other unpinned stop when time runs out. */ extra?:boolean };
 export type Scheduled<T> = T & { arrival: number; departure: number; travelMinutes: number; km: number; waitMinutes?:number; openingStatus?:string;travelMode?:string };
 export const timeMinutes = (time: string) => { const [h, m] = time.split(':').map(Number); return h * 60 + m; };
 export const timeLabel = (minutes: number) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(Math.floor(minutes) % 60).padStart(2, '0')}${minutes >= 1440 ? ' (+1 dag)' : ''}`;
@@ -83,7 +84,9 @@ export function plan<T extends Stop>(input: { candidates: T[]; origin: Point | n
   let result = schedule(ordered);
   const omitted: T[] = [];
   while (result.arrival + buffer > deadline) {
-    const index = ordered.findLastIndex(p => !pinned.includes(p.id));
+    // Extra suggestions go first, so each interest keeps its best stop as long as possible.
+    let index = ordered.findLastIndex(p => p.extra && !pinned.includes(p.id));
+    if (index < 0) index = ordered.findLastIndex(p => !pinned.includes(p.id));
     if (index < 0) break;
     omitted.unshift(...ordered.splice(index, 1)); result = schedule(ordered);
   }

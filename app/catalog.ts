@@ -51,4 +51,19 @@ export function matchesSelector(tags: Record<string,string>, selector: string) {
   });
 }
 export function matchesCategory(tags: Record<string,string>, key: string, options = ['Alla']) { return optionQueries(key, options).some(q => matchesSelector(tags,q)); }
-export type CatalogPlace = { mealTypes?: string[]; id: string; name: string; category: string; area: string; address: string; lat?: number; lon?: number; cuisine?: string; phone?: string; website?: string; openingHours?: string; details: string[]; source: string; updated?: string; visitMinutes?: number };
+export type CatalogPlace = { mealTypes?: string[]; id: string; name: string; category: string; area: string; address: string; lat?: number; lon?: number; cuisine?: string; phone?: string; website?: string; openingHours?: string; details: string[]; source: string; updated?: string; visitMinutes?: number;
+  /** Has a Wikipedia/Wikidata entry: a well-known landmark or institution. */ fame?: boolean;
+  /** Belongs to a brand or chain. */ chain?: boolean };
+/** Simple OSM key/value tags behind our selectors, for services that filter by tag (Photon). */
+export function selectorTags(selectors: string[]) {
+  const tags = new Set<string>();
+  for (const selector of selectors) {
+    const first = selector.match(/^\["([a-z_:]+)"(?:(=|~)"([^"]*)")?/);
+    if (!first) continue;
+    const [, key, op, value] = first;
+    if (!op) tags.add(key);
+    else if (op === '=') tags.add(`${key}:${value}`);
+    else { const alternatives = value.match(/^\^\(([a-z_|]+)\)\$$/); if (alternatives) alternatives[1].split('|').forEach(v => tags.add(`${key}:${v}`)); else tags.add(key); }
+  }
+  return [...tags];
+}

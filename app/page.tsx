@@ -7,17 +7,19 @@ import DayControls from './day-controls';
 import {activityWindows,matchesArea,matchesFood,type MealPreferences,type ActivityPreferences} from './day-preferences';
 import {journeyLeg,type TransportMode} from './planner';
 import CatalogBrowser from "./catalog-browser";
-import { defaultMeals, withMeals, type MealTimes } from "./meals";
+import { defaultMeals, mealsWithinTrip, withMeals, type MealTimes } from "./meals";
 import { useWalkingPaths } from "./use-walking-paths";
 import { legKey, type WalkingLegs } from "./walking";
 import { useTripSave } from "./use-trip-save";
-import { cityZone, localClock, minuteOnTrip } from "./trip-time";
-import { categoryDefinitions, optionQueries, matchesCategory, type CategoryDefinition, type CatalogPlace } from "./catalog";
+import { localClock, minuteOnTrip } from "./trip-time";
+import { categoryDefinitions, isNewYork, matchesCategory, type CategoryDefinition, type CatalogPlace } from "./catalog";
+import { findCity, nearestCity, popularCities, worldCities } from "./world-cities";
+import { rankPlaces, stopsPerCategory, travelStyles, type TravelStyle } from "./personal";
 import { plan, distance, directions, pointOf, walkLeg, timeMinutes, timeLabel, tripMinutes, type Point, type Scheduled } from "./planner";
 
 type Place = {
   id: number | string; time: string; minutes: number; category: string; title: string;
-  mealTypes?:string[]; terminal?:boolean;finishBy?:number;afterMeal?:string; meal?:string;notBefore?:number;notAfter?:number; area: string; description: string; meta: string; action?: string; price?: string; cuisine?: string; lat?: number; lon?: number; openingHours?: string; website?: string; tags?: Record<string,string>;
+  mealTypes?:string[]; terminal?:boolean;finishBy?:number;afterMeal?:string; extra?:boolean; meal?:string;notBefore?:number;notAfter?:number; area: string; description: string; meta: string; action?: string; price?: string; cuisine?: string; lat?: number; lon?: number; openingHours?: string; website?: string; tags?: Record<string,string>;
 };
 
 const categoryLabel = (key: string) => categoryDefinitions.find((category) => category.key === key)?.label || key;
@@ -149,6 +151,7 @@ export default function Home() {
     Restauranger: ["Alla"], Klädbutiker: ["Alla"], Museum: ["Alla"], Utställningar: ["Alla"], Sevärdheter: ["Alla"], Konserter: ["Alla"], Sneakers: [], Nattklubbar: [], Butiker: [],
   });
   const [tempo, setTempo] = useState("Normalt");
+  const [travelStyle, setTravelStyle] = useState<TravelStyle>("Blandat");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [pinnedIds, setPinnedIds] = useState<Array<string | number>>([]);
   const [extraMinutes, setExtraMinutes] = useState<Record<string, number>>({});
@@ -178,11 +181,14 @@ export default function Home() {
   };
 
   const restaurantPreferences = categoryPreferences.Restauranger || ["Alla"];
-  const candidates = useMemo(() => activityWindows(withMeals(routeSource.filter(p=>!excludedIds.includes(p.id)),selected.includes("Restauranger")?mealTimes:{},timeMinutes(startTime),startDate,completed,startPoint&&endPoint?{origin:startPoint,destination:endPoint}:undefined,mealPreferences),activityPreferences,mealTimes).filter(place => !excludedIds.includes(place.id) && !completed.some(done => done.id === place.id)).filter(place => selected.includes(place.category)).filter(place=>place.category==='Restauranger'||matchesArea(place,activityPreferences[place.category]?.area)).filter(place=>place.category!=="Restauranger"||place.meal||!Object.keys(mealTimes).length||chosenPlaces.some(p=>p.id===place.id)).filter(place => chosenPlaces.some(p=>p.id===place.id) || ((!place.tags || matchesCategory(place.tags,place.category,categoryPreferences[place.category])) && (!place.price || price === "Alla priser" || place.price === price))), [routeSource, selected, categoryPreferences, price, excludedIds, completed, chosenPlaces, mealTimes, startTime, startDate,startPoint,endPoint,mealPreferences,activityPreferences]);
+  // Only meals that fit between start and end are planned; the rest are listed as skipped.
+  const plannedMeals = useMemo(() => mealsWithinTrip(mealTimes, timeMinutes(startTime), timeMinutes(startTime) + hours * 60, mealPreferences.Middag?.atDestination ? ["Middag"] : []), [mealTimes, startTime, hours, mealPreferences]);
+  const skippedMeals = Object.keys(mealTimes).filter(meal => !(meal in plannedMeals));
+  const candidates = useMemo(() => activityWindows(withMeals(routeSource.filter(p=>!excludedIds.includes(p.id)),selected.includes("Restauranger")?plannedMeals:{},timeMinutes(startTime),startDate,completed,startPoint&&endPoint?{origin:startPoint,destination:endPoint}:undefined,mealPreferences),activityPreferences,mealTimes).filter(place => !excludedIds.includes(place.id) && !completed.some(done => done.id === place.id)).filter(place => selected.includes(place.category)).filter(place=>place.category==='Restauranger'||matchesArea(place,activityPreferences[place.category]?.area,activityPreferences[place.category]?.areaPoint)).filter(place=>place.category!=="Restauranger"||place.meal||!Object.keys(plannedMeals).length||chosenPlaces.some(p=>p.id===place.id)).filter(place => chosenPlaces.some(p=>p.id===place.id) || ((!place.tags || matchesCategory(place.tags,place.category,categoryPreferences[place.category])) && (!place.price || price === "Alla priser" || place.price === price))), [routeSource, selected, categoryPreferences, price, excludedIds, completed, chosenPlaces, plannedMeals, mealTimes, startTime, startDate,startPoint,endPoint,mealPreferences,activityPreferences]);
   const deadline = timeMinutes(startTime) + hours * 60;
   const guideNow = clockAnchor != null ? Math.max(guideMinute ?? timeMinutes(startTime), (clockBase ?? timeMinutes(startTime)) + clockElapsed) : timeMinutes(startTime);
   const schedule = useMemo(() => plan({ candidates: candidates.map(p => arrived?.id === p.id ? { ...p, minutes: Math.max(1, arrived.until - guideNow) } : p), origin: gpsOrigin || guideOrigin || startPoint, destination: endPoint, start: guideNow, deadline, tempo, transportMode, walkingLegs, date:startDate, pinned: [...pinnedIds,...candidates.filter(p=>p.meal).map(p=>p.id),...(arrived?[arrived.id]:[])], first: arrived?.id ?? firstId, extra: arrived ? { ...extraMinutes, [String(arrived.id)]: 0 } : extraMinutes }), [candidates, gpsOrigin, guideOrigin, startPoint, endPoint, guideNow, deadline, tempo, pinnedIds, firstId, extraMinutes, arrived, walkingLegs,startDate,transportMode]);
-  const missingMeals=selected.includes("Restauranger")?Object.keys(mealTimes).filter(meal=>!completed.some(p=>p.meal===meal)&&!schedule.route.some(p=>p.meal===meal)):[];
+  const missingMeals=selected.includes("Restauranger")?Object.keys(plannedMeals).filter(meal=>!completed.some(p=>p.meal===meal)&&!schedule.route.some(p=>p.meal===meal)):[];
   const missingActivities=selected.filter(c=>c!=='Restauranger'&&!completed.some(p=>p.category===c)&&!schedule.route.some(p=>p.category===c));
   const route = useMemo(() => startPoint&&endPoint?[...completed, ...schedule.route]:[], [completed, schedule.route,startPoint,endPoint]);
   const walking=useWalkingPaths((schedule.route.length?[gpsOrigin||guideOrigin||startPoint,...schedule.route.map(pointOf),endPoint]:[]).filter((p):p is Point=>!!p),tempo,walkingLegs,setWalkingLegs);
@@ -254,6 +260,24 @@ export default function Home() {
     window.addEventListener("message", receivePoint);
     return () => { window.removeEventListener("message", receivePoint); };
   }, [mapPickerTarget]);
+  const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // Area and restaurant choices belong to the previous city; food wishes and times stay.
+  const clearCityChoices = () => {
+    resetGuide(); setRouteSource([]); setChosenPlaces([]); setPinnedIds([]); setExcludedIds([]);
+    setMealPreferences(old => Object.fromEntries(Object.entries(old).map(([meal, pref]) => [meal, { food: pref.food, strict: pref.strict }])));
+    setActivityPreferences(old => Object.fromEntries(Object.entries(old).map(([category, pref]) => [category, { period: pref.period }])));
+  };
+  const chooseCity = (value: string) => {
+    clearCityChoices(); setCity(value); setRouteError("");
+    const known = findCity(value);
+    if (known) {
+      const label = `${known.label} centrum`, point = { lat: known.lat, lon: known.lon };
+      setTimeZone(known.timeZone); setStartDate(localClock(known.timeZone).date);
+      setAddress(label); setEndAddress(label); setStartPoint(point); setEndPoint(point);
+    } else {
+      setTimeZone(browserZone()); setAddress(value); setEndAddress(value); setStartPoint(null); setEndPoint(null);
+    }
+  };
   const useCurrentLocation = () => {
     setLocationError("");
     if (!navigator.geolocation) { setLocationError("Din webbläsare kan inte dela aktuell position."); return; }
@@ -262,6 +286,13 @@ export default function Home() {
       const point = { lat: coords.latitude, lon: coords.longitude };
       try {
         const resolved = await reverseCoordinates(point.lat, point.lon);
+        // Standing in another city: plan there, in that city's time zone.
+        const here = resolved.city ? findCity(resolved.city) || nearestCity(point, 60) : undefined;
+        if (clockAnchor == null && resolved.city && (here?.name !== findCity(city)?.name || !here)) {
+          clearCityChoices(); setCity(here?.label || resolved.city);
+          const zone = here?.timeZone || nearestCity(point)?.timeZone || browserZone();
+          setTimeZone(zone); setStartDate(localClock(zone).date); setEndAddress(resolved.label); setEndPoint(point);
+        }
         setStartPoint(point); setAddress(resolved.label); if(clockAnchor!=null)setGpsOrigin(point);
       } catch { setStartPoint(point); setAddress(`${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`); }
       finally { setLocating(false); }
@@ -283,6 +314,22 @@ export default function Home() {
       };
       const [origin,destination]=await Promise.all([resolve(address,startPoint),resolve(endAddress,endPoint,true)]);
       setLocationError(locationWarnings.join(' '));
+      if(!findCity(city)&&clockAnchor==null){const near=nearestCity(origin);if(near)setTimeZone(near.timeZone);}
+      // Area wishes are free text in any city: geocode each once and plan around its centre.
+      const knownAreas:Record<string,Point>=isNewYork(city)?{Williamsburg:{lat:40.7178,lon:-73.958},Manhattan:{lat:40.754,lon:-73.984},Harlem:{lat:40.8081,lon:-73.9448}}:{};
+      const areaCache=new Map<string,Point|undefined>();
+      const areaPoint=async(area?:string)=>{
+        if(!area||area==='Längs rutten')return undefined;
+        if(knownAreas[area])return knownAreas[area];
+        if(!areaCache.has(area)){try{const d=await fetchJson('/api/geo?'+new URLSearchParams({q:`${area}, ${city}`}));const pt=d[0]?{lat:Number(d[0].lat),lon:Number(d[0].lon)}:undefined;areaCache.set(area,pt&&distance(pt,origin)<60?pt:undefined);}catch{areaCache.set(area,undefined);}}
+        return areaCache.get(area);
+      };
+      const resolvedMeals:MealPreferences=Object.fromEntries(await Promise.all(Object.entries(mealPreferences).map(async([meal,pref])=>[meal,{...pref,areaPoint:await areaPoint(pref.area)}])));
+      const resolvedActivities:ActivityPreferences=Object.fromEntries(await Promise.all(Object.entries(activityPreferences).map(async([category,pref])=>[category,{...pref,areaPoint:await areaPoint(pref.area)}])));
+      const unresolved=[...Object.values(resolvedMeals),...Object.values(resolvedActivities)].filter(p=>p.area&&p.area!=='Längs rutten'&&!p.areaPoint).map(p=>p.area);
+      if(unresolved.length)locationWarnings.push(`Området ${[...new Set(unresolved)].join(', ')} hittades inte i ${city}. Stoppen planeras längs rutten.`);
+      setLocationError(locationWarnings.join(' '));
+      setMealPreferences(resolvedMeals);setActivityPreferences(resolvedActivities);
       const picked:Place[]=chosenPlaces.map(toRoutePlace);
       if(mealPreferences.Middag?.atDestination){
         const selectedDinner=chosenPlaces.find(p=>p.id===mealPreferences.Middag.placeId);
@@ -294,18 +341,21 @@ export default function Home() {
         setMealPreferences(old=>({...old,Middag:{...old.Middag,placeId:dinner.id,placeName:dinner.name,strict:true}}));
       }
       {
-        const needed=selected.filter(category=>chosenPlaces.filter(p=>p.category===category).length<(category==='Restauranger'?Math.max(1,Object.keys(mealTimes).length):1));
+        const needed=selected.filter(category=>chosenPlaces.filter(p=>p.category===category).length<(category==='Restauranger'?Math.max(1,Object.keys(plannedMeals).length):1));
+        // Fill the time the traveller has: more suggestions per interest on a long day.
+        const perCategory=stopsPerCategory(hours,selected.filter(c=>c!=='Restauranger').length,selected.includes('Restauranger')?Object.keys(plannedMeals).length:0);
         const warnings:string[]=[],limited:string[]=[];
         const centers=distance(origin,destination)>1?[origin,{lat:(origin.lat+destination.lat)/2,lon:(origin.lon+destination.lon)/2},destination]:[origin];
         const results=await Promise.allSettled(needed.map(async category => {
-          const areaPoints:Record<string,Point>={Williamsburg:{lat:40.7178,lon:-73.958},Brooklyn:origin,Manhattan:{lat:40.754,lon:-73.984},Harlem:{lat:40.8081,lon:-73.9448}};
-          const activityArea=activityPreferences[category]?.area;
-          const searchCenters=activityArea&&areaPoints[activityArea]?[areaPoints[activityArea]]:centers;
-          const mealSearches=category==='Restauranger'?Object.values(mealPreferences).filter(p=>p.area||p.food).map(p=>({center:areaPoints[p.area||'']||origin,options:p.food==='Grönt & lätt'?'Vegetariskt|Veganskt':p.food||'Alla',borough:p.area==='Williamsburg'?'Brooklyn':p.area==='Harlem'?'Manhattan':p.area})):[];
-          const searches=[...mealSearches,...searchCenters.map(center=>({center,options:(categoryPreferences[category]||['Alla']).join('|'),borough:activityArea==='Williamsburg'?'Brooklyn':activityArea==='Harlem'?'Manhattan':activityArea}))];
+          const activityArea=resolvedActivities[category]?.area,activityPoint=resolvedActivities[category]?.areaPoint;
+          const searchCenters=activityPoint?[activityPoint]:centers;
+          const nycBorough=(area?:string)=>!isNewYork(city)||!area?undefined:area==='Williamsburg'?'Brooklyn':area==='Harlem'?'Manhattan':['Manhattan','Brooklyn','Queens','Bronx','Staten Island'].includes(area)?area:undefined;
+          const mealSearches=category==='Restauranger'?Object.values(resolvedMeals).filter(p=>p.areaPoint||p.food).map(p=>({center:p.areaPoint||origin,options:p.food==='Grönt & lätt'?'Vegetariskt|Veganskt':p.food||'Alla',borough:nycBorough(p.area)})):[];
+          const searches=[...mealSearches,...searchCenters.map(center=>({center,options:(categoryPreferences[category]||['Alla']).join('|'),borough:nycBorough(activityArea)}))];
           const batches=await Promise.allSettled(searches.map(async ({center,options,borough})=>{
             const query=new URLSearchParams({city,category,options,borough:borough||'Hela New York',sort:'near',origin:JSON.stringify(center),radius:'3',purpose:'route'});
-            try{return await fetchJson('/api/catalog?'+query);}catch{query.set('reserve','1');return await fetchJson('/api/catalog?'+query);}
+            // The curated reserve only exists for New York; elsewhere the API already fell back to Photon.
+            try{return await fetchJson('/api/catalog?'+query);}catch(error){if(!isNewYork(city))throw error;query.set('reserve','1');return await fetchJson('/api/catalog?'+query);}
           }));
           const items:CatalogPlace[]=[];let warning=false;
           batches.forEach(b=>{if(b.status==='rejected'){warning=true;return;}warning ||= !!b.value.warning;for(const p of b.value.items||[])if(!items.some(old=>old.id===p.id))items.push(p);});
@@ -316,10 +366,12 @@ export default function Home() {
           const category=needed[index];
           if(result.status==='rejected'){warnings.push(categoryLabel(category));return;}
           const items:CatalogPlace[]=result.value.items || [];
-          const available=items.filter(p=>(category==='Restauranger'||matchesArea(p,activityPreferences[category]?.area))&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&!picked.some(old=>old.id===p.id)&&!excludedIds.includes(p.id));
+          const available=items.filter(p=>(category==='Restauranger'||matchesArea(p,resolvedActivities[category]?.area,resolvedActivities[category]?.areaPoint))&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&!picked.some(old=>old.id===p.id)&&!excludedIds.includes(p.id));
           if(!available.length)warnings.push(categoryLabel(category));
           else if(result.value.warning)limited.push(categoryLabel(category));
-          picked.push(...available.slice(0,category==='Restauranger'?24:1).map(toRoutePlace));
+          // Personal order: travel style first, distance to the planned area or route as tie-break.
+          const ranked=rankPlaces(available,travelStyle,resolvedActivities[category]?.areaPoint||origin);
+          picked.push(...ranked.slice(0,category==='Restauranger'?24:perCategory).map((p,i)=>({...toRoutePlace(p),extra:category!=='Restauranger'&&i>0})));
         });
         if(warnings.length||limited.length)setRouteError([limited.length?'Begränsat underlag eller reservutbud används för '+limited.join(', ')+'. Kontrollera platsernas uppgifter före besöket.':'',warnings.length?'Förslag saknas för '+warnings.join(', ')+'. Övriga stopp visas.':''].filter(Boolean).join(' '));
       }
@@ -440,7 +492,7 @@ export default function Home() {
       const categories=selected.filter(c=>c!=='Restauranger');
       const results=await Promise.allSettled((categories.length?categories:['Sevärdheter']).map(async category=>{
         const query=new URLSearchParams({city,category,options:(categoryPreferences[category]||['Alla']).join('|'),origin:JSON.stringify(origin),sort:'near',radius:'3',purpose:'route'});
-        try{return await fetchJson('/api/catalog?'+query);}catch{query.set('reserve','1');return fetchJson('/api/catalog?'+query);}
+        try{return await fetchJson('/api/catalog?'+query);}catch(error){if(!isNewYork(city))throw error;query.set('reserve','1');return fetchJson('/api/catalog?'+query);}
       }));
       if(request!==tipRequest.current){setTipsNotice('Planen ändrades under sökningen. Be om nya tips för den aktuella turen.');return;}
       const seen=new Set(route.map(p=>p.id));const found:Place[]=[];let limited=false;
@@ -458,7 +510,8 @@ export default function Home() {
   };
   const openTaxi = () => { if(!canNavigate)return; setTaxiPickup(currentOrigin ? `${currentOrigin.lat},${currentOrigin.lon}` : address); setTaxiDestination(nextDestination ? `${nextDestination.lat},${nextDestination.lon}` : endAddress); setTaxiOpen(true); };
 
-  const storage=useTripSave({version:1,mealPreferences,activityPreferences,transportMode,locationError,city,address,endAddress,startDate,startTime,endTime,timeZone,selected,price,mealTimes,routeSource,chosenPlaces,startPoint,endPoint,routeLive,excludedIds,categoryPreferences,tempo,pinnedIds,extraMinutes,completed,guideOrigin,guideMinute,clockAnchor,clockBase,firstId,arrived,gpsOrigin},s=>{
+  const storage=useTripSave({version:1,travelStyle,mealPreferences,activityPreferences,transportMode,locationError,city,address,endAddress,startDate,startTime,endTime,timeZone,selected,price,mealTimes,routeSource,chosenPlaces,startPoint,endPoint,routeLive,excludedIds,categoryPreferences,tempo,pinnedIds,extraMinutes,completed,guideOrigin,guideMinute,clockAnchor,clockBase,firstId,arrived,gpsOrigin},s=>{
+    if(travelStyles.some(t=>t.key===s.travelStyle))setTravelStyle(s.travelStyle);
     if(s.mealPreferences)setMealPreferences(s.mealPreferences);
     if(s.activityPreferences)setActivityPreferences(s.activityPreferences);
     if(s.transportMode==='walking'||s.transportMode==='mixed')setTransportMode(s.transportMode);
@@ -501,17 +554,18 @@ export default function Home() {
     </header>
 
     <section className="setup" id="top">
-      <div className="setup-intro"><p className="overline">PERSONLIG STADSGUIDE</p><h1>Planera din dag.</h1><p>Välj plats, tid och upplevelser.</p></div>
+      <div className="setup-intro"><p className="overline">PERSONLIG STADSGUIDE · {worldCities.length} STORSTÄDER</p><h1>Planera din dag.</h1><p>Välj stad, tid och vad du gillar. Roamwise bygger en rutt efter dig och guidar dig genom staden.</p></div>
       <div className="trip-save" role="status"><span>{storage.status}</span>{storage.error&&<button onClick={()=>storage.reloadRequired?window.location.reload():storage.retry()}>{storage.reloadRequired?"LADDA OM SPARAD TUR":"FÖRSÖK SPARA IGEN"}</button>}{storage.restored&&routeSource.length>0&&<button onClick={()=>{if(clockAnchor!=null)setGuideStarted(true);document.querySelector('#results')?.scrollIntoView({behavior:'smooth'});}}>FORTSÄTT MIN TUR →</button>}<button disabled={!storage.ready&&!storage.error} onClick={()=>{resetGuide();setExcludedIds([]);setStartDate(localClock(timeZone).date);}}>NY TUR MED SAMMA PLATSER</button><small>Turen sparas privat och återfinns med en cookie i den här webbläsaren.</small></div>
       <fieldset className="setup-panel" disabled={!planned || (!storage.ready&&!storage.error)}>
         <div className="planner-steps" aria-label="Tre steg till färdig rutt"><span className="active"><b>1</b> Plats & tid</span><span><b>2</b> Intressen</span><span><b>3</b> Färdig rutt</span></div>
         <div className="journey-fields" aria-label="Resans tider och adresser">
-          <label><span>VILKEN STAD?</span><div><Icon name="search"/><input autoComplete="off" enterKeyHint="done" list="cities" value={city} onChange={(e) => { resetGuide(); setRouteSource([]); setChosenPlaces([]); setPinnedIds([]); setCity(e.target.value); setTimeZone(cityZone(e.target.value)||Intl.DateTimeFormat().resolvedOptions().timeZone); setStartPoint(null); setEndPoint(null); }} onKeyDown={(e) => e.key === "Enter" && buildRoute()} placeholder="Sök stad i hela världen"/><datalist id="cities"><option value="Barcelona"/><option value="Stockholm"/><option value="Paris"/><option value="London"/><option value="Tokyo"/><option value="New York"/></datalist><button type="button" className="locate-button" aria-label="Använd min position" onClick={(event) => { event.preventDefault(); useCurrentLocation(); }} disabled={locating}><Icon name="pin"/><span>{locating ? "SÖKER" : "MIN POSITION"}</span></button></div></label>
+          <label><span>VILKEN STAD?</span><div><Icon name="search"/><input autoComplete="off" enterKeyHint="done" list="cities" value={city} onChange={(e) => chooseCity(e.target.value)} onKeyDown={(e) => e.key === "Enter" && buildRoute()} placeholder="Sök stad i hela världen"/><datalist id="cities">{worldCities.map(c=><option key={c.name} value={c.label}>{c.country}</option>)}</datalist><button type="button" className="locate-button" aria-label="Använd min position" onClick={(event) => { event.preventDefault(); useCurrentLocation(); }} disabled={locating}><Icon name="pin"/><span>{locating ? "SÖKER" : "MIN POSITION"}</span></button></div></label>
           <label className="address-field"><span>STARTADRESS</span><div><Icon name="pin"/><input autoComplete="off" enterKeyHint="done" value={address} onChange={(e) => { invalidateRoute(); setAddress(e.target.value); setStartPoint(null); }} placeholder="Hotell, station eller adress"/><button type="button" className="map-pick-button" onClick={(event) => { event.preventDefault(); setMapPickerTarget("start"); }}>KARTA</button></div></label>
           <label><span>DATUM</span><div><Icon name="calendar"/><input type="date" disabled={clockAnchor!=null} value={startDate} onInput={(e) => { setStartDate(e.currentTarget.value); }}/></div></label><label><span>STARTTID</span><div><Icon name="clock"/><input type="time" disabled={clockAnchor!=null} value={startTime} onInput={(e) => { setStartTime(e.currentTarget.value); }}/></div></label>
           <label className="address-field"><span>SLUTADRESS <button type="button" className="same-address" onClick={() => { invalidateRoute(); setEndAddress(address); setEndPoint(startPoint); }}>SAMMA SOM START</button></span><div><Icon name="pin"/><input autoComplete="off" enterKeyHint="done" value={endAddress} onChange={(e) => { invalidateRoute(); setEndAddress(e.target.value); setEndPoint(null);setMealPreferences(old=>({...old,Middag:{...old.Middag,placeId:undefined,placeName:undefined}})); }} placeholder="Där rutten ska avslutas"/><button type="button" className="map-pick-button" onClick={(event) => { event.preventDefault(); setMapPickerTarget("end"); }}>KARTA</button></div></label>
           <label><span>SLUTTID</span><div><Icon name="clock"/><input type="time" value={endTime} onInput={(e) => { setEndTime(e.currentTarget.value); }}/></div></label>
         </div>
+        <div className="city-shortcuts" aria-label="Populära städer"><span>POPULÄRA STÄDER</span><div>{popularCities.map(name=>findCity(name)!).map(c=><button key={c.name} type="button" aria-pressed={findCity(city)?.name===c.name} onClick={()=>chooseCity(c.label)}>{c.label}</button>)}</div><small>Fungerar i hela världen. Skriv valfri stad.</small></div>
         {locationError && <div className="location-message" role="status">{locationError}</div>}
         <label className="trip-timezone">TIDER I STADENS TIDSZON<select value={timeZone} onChange={e=>setTimeZone(e.target.value)} disabled={clockAnchor!=null}>{Array.from(new Set([timeZone,...Intl.supportedValuesOf('timeZone')])).map(zone=><option key={zone}>{zone}</option>)}</select></label>
         <div className="trip-shortcuts"><span>SNABBVAL</span><div><button onClick={() => setTripLength(180)}>3 TIM</button><button onClick={() => setTripLength(360)}>6 TIM</button><button onClick={() => setTripLength(600)}>HELDAG</button></div><b>{Math.floor(hours)} tim{hours % 1 ? ` ${Math.round((hours % 1) * 60)} min` : ""}</b></div>
@@ -523,7 +577,8 @@ export default function Home() {
             return <button key={category.key} onClick={() => openCategoryPicker(category)} className={selected.includes(category.key) ? "chosen" : ""} aria-haspopup="dialog" aria-label={`${category.label}: ${summary}`}><span className="category-glyph">{categoryGlyphs[category.key]}</span><em>{category.label}</em><b>+</b></button>;
           })}</div>
         </div>
-        <DayControls city={city} meals={mealTimes} onMeals={v=>{setMealTimes(v);if(mealPreferences.Middag?.atDestination&&v.Middag)setEndTime(v.Middag);}} preferences={mealPreferences} onPreferences={v=>{setMealPreferences(v);invalidateRoute();}} activities={activityPreferences} onActivities={v=>{setActivityPreferences(v);invalidateRoute();}} selected={selected} transport={transportMode} onTransport={setTransportMode} endAddress={endAddress} endTime={endTime} onChoose={meal=>{setMealTarget(meal);openCategoryPicker(categoryDefinitions[0]);}}/>
+        <div className="tempo-control style-control"><span>3 · DIN STIL</span><div>{travelStyles.map(style=><button key={style.key} type="button" className={travelStyle===style.key?"active":""} aria-pressed={travelStyle===style.key} onClick={()=>{setTravelStyle(style.key);invalidateRoute();}}>{style.key}</button>)}</div><p>{travelStyles.find(s=>s.key===travelStyle)?.hint} Antalet stopp anpassas efter tiden du har.</p></div>
+        <DayControls city={city} areas={findCity(city)?.areas||[]} meals={mealTimes} onMeals={v=>{setMealTimes(v);if(mealPreferences.Middag?.atDestination&&v.Middag)setEndTime(v.Middag);}} preferences={mealPreferences} onPreferences={v=>{setMealPreferences(v);invalidateRoute();}} activities={activityPreferences} onActivities={v=>{setActivityPreferences(v);invalidateRoute();}} selected={selected} transport={transportMode} onTransport={setTransportMode} endAddress={endAddress} endTime={endTime} onChoose={meal=>{setMealTarget(meal);openCategoryPicker(categoryDefinitions[0]);}}/>
 
         <div className="chosen-summary"><b>{chosenPlaces.length} platser valda</b><p>Öppna en kategori för att välja namngivna platser. Välj Prioriterad för stopp som ska behållas, eller Om tiden räcker för flexibla besök. Utan egna val föreslår appen närliggande platser.</p>{chosenPlaces.length > 0 && <div>{chosenPlaces.map(p=><button key={p.id} onClick={()=>toggleCatalogPlace(p)} aria-label={`Ta bort ${p.name}`}>{p.name} ×</button>)}</div>}</div>
         <button className="advanced-toggle" onClick={() => setAdvancedOpen((open) => !open)} aria-expanded={advancedOpen}><span><Icon name="sliders"/> FLER VAL</span><b>{advancedOpen ? "−" : "+"}</b></button>
@@ -549,6 +604,7 @@ export default function Home() {
           {startPoint && endPoint && routeSource.length > 0 && <div className={`schedule-status${schedule.feasible&&!missingMeals.length&&!missingActivities.length ? "" : " time-warning"}`} role="status">
             <div><span>VID SLUTADRESSEN</span><b>{timeLabel(schedule.arrival)}</b></div><div><span>{schedule.margin < 0 ? "EFTER SLUTTID" : "MARGINAL"}</span><b>{Math.abs(schedule.margin)} min</b></div>
             <p>{schedule.feasible ? "Planen ryms med minst 15 minuters marginal. Restider är uppskattade; kontrollera avgångar när lokaltrafik ingår." : schedule.margin>=15 ? "Ett prioriterat stopp passar inte inom registrerade öppettider eller måltidstider. Byt plats eller ändra besökstiden." : "Tiden räcker inte med 15 minuters marginal. Korta ett prioriterat stopp, ändra sluttiden eller välj snabbare transport och kontrollera restiden."}</p>
+            {selected.includes("Restauranger")&&skippedMeals.length>0&&<p>Utanför din tid {startTime}–{endTime} och därför inte planerad: {skippedMeals.map(m=>`${m.toLowerCase()} ${mealTimes[m]}`).join(', ')}. Ändra måltidens tid om du vill ha med den.</p>}
             {missingActivities.length>0&&<p role="alert">Önskemål som saknas i planen: {missingActivities.map(categoryLabel).join(', ')}. Välj en plats eller ändra område och tid.</p>}{missingMeals.length>0&&<p role="alert">Måltider utan ett passande planerat stopp: {missingMeals.join(', ')}. Lägg till restauranger, ändra tiderna eller välj bort måltiden.</p>}
             {schedule.conflicts.length>0&&<p role="alert">Kan inte läggas in inom registrerade öppettider eller måltidstider: {schedule.conflicts.map(p=>p.title).join(', ')}.</p>}
             {schedule.route.some(p=>p.openingStatus==='Öppettider måste kontrolleras')&&<p>Öppettider saknas eller kräver manuell kontroll för vissa stopp. Tidsmässigt möjlig betyder inte att alla platser är öppna.</p>}

@@ -21,7 +21,7 @@ export function withMeals<T extends Food>(places:T[], meals:MealTimes, start:num
     const slot=pending[index];
     for(const p of food){
       const pref=preferences[slot.meal]||{};
-      if(!matchesArea(p,pref.area)||!matchesFood(p,pref.food))continue;
+      if(!matchesArea(p,pref.area,pref.areaPoint)||!matchesFood(p,pref.food))continue;
       if(assignments.has(p.id)||p.mealTypes&&!p.mealTypes.includes(slot.meal))continue;
       const intervals=openingIntervals(p.openingHours,date);
       if(intervals!==null&&!intervals.some(([a,b])=>Math.max(start,slot.minute,a)<=slot.minute+(pref.strict?0:90)&&Math.max(start,slot.minute,a)+p.minutes<=b))continue;
@@ -34,4 +34,18 @@ export function withMeals<T extends Food>(places:T[], meals:MealTimes, start:num
   }
   search(0,0);
   return places.map(p=>{const slot=best.get(p.id);return {...p,meal:slot?.meal,notBefore:slot?.minute??p.notBefore,notAfter:slot?slot.minute+(preferences[slot.meal]?.strict?0:90):p.notAfter,terminal:!!(slot&&preferences[slot.meal]?.atDestination)};});
+}
+/**
+ * Meals that fit the traveller's time window. A meal whose time has already passed at
+ * the start (more than its 90-minute margin) or that cannot be eaten before the end is
+ * left out instead of pushing the whole day past its end. Meals kept in `keep` (dinner
+ * at the destination, which may run past the end) always stay.
+ */
+export function mealsWithinTrip(meals:MealTimes,start:number,deadline:number,keep:string[]=[]):MealTimes{
+  return Object.fromEntries(Object.entries(meals).filter(([meal,time])=>{
+    if(keep.includes(meal))return true;
+    const [h,m]=time.split(':').map(Number);let minute=h*60+m;
+    if(start>=18*60&&minute<start)minute+=1440;
+    return minute+90>=start&&minute+45<=deadline;
+  }));
 }
