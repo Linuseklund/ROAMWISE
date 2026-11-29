@@ -354,3 +354,18 @@ button,a,summary{touch-action:manipulation}
 .sneakers .nyc-cats button.chosen{background:var(--mta-blue);border-color:var(--mta-blue)}
 .nyc-dot{display:inline-block;width:12px;height:12px;border-radius:50%}
 .sneakers .vinyl-toolbar{flex-wrap:wrap}
+
+/* World cities & travel style */
+.city-shortcuts{display:grid;gap:8px;margin-top:12px;padding:11px 12px;border:1px solid #dededb;border-radius:9px}
+.city-shortcuts>span{font-size:14px;font-weight:900;color:#555}
+.city-shortcuts>div{display:flex;flex-wrap:wrap;gap:6px}
+.city-shortcuts button{min-height:34px;padding:0 12px;border:0;border-radius:7px;background:#f1f1ef;font-size:13px;font-weight:800}
+.city-shortcuts button[aria-pressed="true"]{background:#111;color:#fff}
+@media(hover:hover){.city-shortcuts button:hover{background:#333;color:#fff}}
+.city-shortcuts small{font-size:12px;color:#666}
+.style-control{display:grid;gap:8px;margin:18px 0 6px}
+.style-control>div{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+.style-control button{height:auto!important;min-height:44px;padding:6px 8px;line-height:1.15;font-size:12px!important}
+.style-control p{margin:0;font-size:13px;color:#555}
+.day-area-hint{font-size:13px;color:#555;margin:6px 0 10px}
+@media(max-width:650px){.style-control>div{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
