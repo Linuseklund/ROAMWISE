@@ -6,6 +6,13 @@
 <title>Music Maker</title>
 <meta name="description" content="Stretch strings in the air with your hands and play them through your webcam. 24 instruments, beats, looping, air effects and recording. Runs entirely in your browser.">
 <meta name="theme-color" content="#0b0b10">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Music Maker">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -113,6 +120,8 @@ input[type=range]{width:100%;accent-color:var(--amber);height:28px}
 .modal .box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;width:min(560px,100%);max-height:100%;overflow:auto}
 .modal h3{margin:0 0 10px;font:600 18px/1.2 Sora,Inter,sans-serif}
 .modal video,.modal audio{width:100%;border-radius:10px;background:#000;max-height:50vh}
+.steps{margin:0;padding-left:20px;display:grid;gap:8px;font-size:15px}
+.steps b{font-weight:600}
 .toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#24243a;border:1px solid #3a3a55;padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;max-width:calc(100% - 32px)}
 @media(prefers-reduced-motion:reduce){.tile::before{transition:none}}
 </style>
@@ -122,6 +131,7 @@ input[type=range]{width:100%;accent-color:var(--amber);height:28px}
   <header class="top">
     <h1><i></i>Music Maker</h1>
     <div class="status" id="status">Camera off</div>
+    <button class="btn" id="installBtn" hidden>Install</button>
     <button class="btn" id="playBtn" title="Play or stop beat and loops (Space)">Play</button>
     <button class="btn" id="camBtn">Camera</button>
   </header>
@@ -162,7 +172,8 @@ input[type=range]{width:100%;accent-color:var(--amber);height:28px}
           <button class="btn primary big" id="startCam" style="width:auto;padding:0 22px">Start with camera</button>
           <button class="btn big" id="startNoCam" style="width:auto;padding:0 22px">Play with mouse or touch</button>
         </div>
-        <div class="small">No install, no account. The camera image stays on your device.</div>
+        <div class="small">No account. The camera image stays on your device.</div>
+        <button class="btn" id="installStart" hidden style="margin-top:14px">Add to home screen</button>
       </div>
     </div>
   </main>
@@ -1212,6 +1223,29 @@ function frame() {
 }
 resize(); uiStrings(); uiBeat(); uiLoop(); uiFx(); uiRec(); uiCam(); uiTransport();
 requestAnimationFrame(frame);
+// ---------- home screen install ----------
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let deferredInstall = null;
+function showInstall(on) { $('#installBtn').hidden = $('#installStart').hidden = !on; }
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; showInstall(true); });
+window.addEventListener('appinstalled', () => { deferredInstall = null; showInstall(false); toast('Music Maker is on your home screen'); });
+function installHelp() {
+  const m = document.createElement('div'); m.className = 'modal';
+  const steps = isIOS
+    ? '<li>Tap the <b>Share</b> button in Safari (the square with an arrow).</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. Music Maker opens full screen from its icon.</li>'
+    : '<li>Open the browser menu (the three dots).</li><li>Choose <b>Install app</b> or <b>Add to home screen</b>.</li><li>Confirm. Music Maker opens in its own window from its icon.</li>';
+  m.innerHTML = `<div class="box"><h3>Add Music Maker to your home screen</h3><ol class="steps">${steps}</ol>${isIOS ? '<p class="muted">On iPhone and iPad this works from Safari.</p>' : ''}<div class="row"><button class="btn primary">Got it</button></div></div>`;
+  m.querySelector('button').onclick = () => m.remove();
+  document.body.appendChild(m);
+}
+async function doInstall() {
+  if (deferredInstall) { deferredInstall.prompt(); const r = await deferredInstall.userChoice.catch(() => null); deferredInstall = null; if (r?.outcome !== 'accepted') showInstall(true); else showInstall(false); }
+  else installHelp();
+}
+$('#installBtn').onclick = doInstall; $('#installStart').onclick = doInstall;
+if (!standalone && isIOS) showInstall(true);
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker not registered', e));
 window.__mm = {S, T, REC, OUT, hands, BY, getTone: (i, m) => getTone(BY[i], m), drumBuf, startTransport};
 }
 </script>
