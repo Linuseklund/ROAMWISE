@@ -1,0 +1,13 @@
+{
+  "name": "frame-player",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Spelar TouchDesigner-filmer (16:9) i loop på Samsung The Frame",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

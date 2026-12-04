@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Standalone Samsung Frame player (plain JS, own runtime).
+    "frame-player/**",
   ]),
 ]);
 

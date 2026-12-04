@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, initial-scale=1">
+<title>Frame Player</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="stage">
+    <video id="video" playsinline muted></video>
+  </div>
+
+  <div id="title" class="hidden"></div>
+
+  <div id="message" class="hidden">
+    <div class="box">
+      <h1 id="msgTitle"></h1>
+      <p id="msgText"></p>
+    </div>
+  </div>
+
+  <div id="setup" class="hidden">
+    <div class="box">
+      <h1>Frame Player</h1>
+      <p>Ange adressen som servern visar på datorn, t.ex. <b>http://192.168.1.20:8080</b></p>
+      <input id="serverInput" type="text" spellcheck="false" autocomplete="off">
+      <p class="hint">OK för att spara · ↑ på fjärrkontrollen öppnar den här rutan igen</p>
+      <p id="setupError" class="error"></p>
+    </div>
+  </div>
+
+  <div id="osd" class="hidden"></div>
+
+  <script src="player.js"></script>
+</body>
+</html>

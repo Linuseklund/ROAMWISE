@@ -1,0 +1,96 @@
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+  cursor: none;
+  font-family: "SamsungOne", "Samsung Sans", system-ui, sans-serif;
+  color: #eee;
+}
+
+/* 16:9-scen som alltid fyller skärmen (TV:n är 16:9). */
+#stage {
+  position: fixed;
+  inset: 0;
+  background: #000;
+}
+
+#video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  opacity: 0;
+  transition: opacity 1s ease;
+}
+#video.visible { opacity: 1; }
+#video.cover { object-fit: cover; }
+
+.hidden { display: none !important; }
+
+#title {
+  position: fixed;
+  left: 72px;
+  bottom: 64px;
+  font-size: 34px;
+  font-weight: 300;
+  letter-spacing: .02em;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, .7);
+  opacity: 0;
+  transition: opacity 1.2s ease;
+}
+#title.show { opacity: .85; }
+
+#message, #setup {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, .82);
+}
+
+.box {
+  width: 1000px;
+  text-align: center;
+}
+.box h1 {
+  font-size: 52px;
+  font-weight: 300;
+  margin: 0 0 24px;
+  color: #e8c27a;
+}
+.box p {
+  font-size: 30px;
+  line-height: 1.5;
+  color: #bbb;
+  margin: 0 0 16px;
+}
+.box b { color: #fff; font-weight: 500; }
+
+#serverInput {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 44px;
+  padding: 18px 24px;
+  margin: 24px 0;
+  border-radius: 12px;
+  border: 3px solid #e8c27a;
+  background: #111;
+  color: #fff;
+  text-align: center;
+  outline: none;
+}
+.hint { font-size: 24px !important; color: #777 !important; }
+.error { color: #e5675c !important; min-height: 1.5em; }
+
+#osd {
+  position: fixed;
+  top: 48px;
+  right: 64px;
+  padding: 14px 26px;
+  font-size: 28px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, .6);
+}

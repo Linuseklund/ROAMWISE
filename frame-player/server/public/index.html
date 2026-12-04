@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frame Player – filmer</title>
+<style>
+  :root {
+    --bg: #111214; --panel: #1b1c1f; --line: #2c2e33; --text: #ececec; --muted: #8d9096;
+    --accent: #e8c27a; --danger: #e5675c; --ok: #7bc98f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-weight: 600; font-size: 22px; margin: 0 0 4px; letter-spacing: .01em; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .sub code { color: var(--accent); }
+  .drop {
+    display: block;
+    border: 1.5px dashed var(--line); border-radius: 14px; padding: 36px 20px; text-align: center;
+    color: var(--muted); cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  .drop.over { border-color: var(--accent); background: #e8c27a10; color: var(--text); }
+  .drop strong { color: var(--text); display: block; font-size: 17px; margin-bottom: 4px; }
+  .uploads { margin-top: 12px; display: grid; gap: 8px; }
+  .up { background: var(--panel); border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+  .up.err { color: var(--danger); }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; margin: 36px 0 12px; }
+  .list { display: grid; gap: 10px; }
+  .item {
+    display: grid; grid-template-columns: 176px 1fr auto; gap: 16px; align-items: center;
+    background: var(--panel); border-radius: 12px; padding: 10px; border: 1px solid transparent;
+  }
+  .item.off { opacity: .45; }
+  .thumb { width: 176px; aspect-ratio: 16/9; background: #000; border-radius: 6px; overflow: hidden; position: relative; }
+  .thumb video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .thumb .badge { position: absolute; inset: auto 6px 6px auto; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #000a; }
+  .meta input {
+    width: 100%; background: transparent; border: 1px solid transparent; color: var(--text);
+    font: inherit; font-weight: 500; padding: 4px 6px; border-radius: 6px;
+  }
+  .meta input:hover, .meta input:focus { border-color: var(--line); outline: none; }
+  .info { color: var(--muted); font-size: 13px; padding: 0 6px; }
+  .info .warn { color: var(--accent); }
+  .info .bad { color: var(--danger); }
+  .actions { display: flex; gap: 6px; }
+  button {
+    background: #26282c; color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  button:hover { border-color: #444; }
+  button.danger:hover { border-color: var(--danger); color: var(--danger); }
+  button:disabled { opacity: .35; cursor: default; }
+  .empty { color: var(--muted); padding: 24px; text-align: center; background: var(--panel); border-radius: 12px; }
+  .settings { display: flex; flex-wrap: wrap; gap: 14px 28px; background: var(--panel); border-radius: 12px; padding: 16px 18px; }
+  .settings label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .settings select, .settings input[type=number] {
+    background: #26282c; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: inherit;
+  }
+  .settings input[type=number] { width: 70px; }
+  .tip { color: var(--muted); font-size: 13px; margin-top: 28px; line-height: 1.7; }
+  .tip b { color: var(--text); font-weight: 500; }
+  @media (max-width: 640px) {
+    .item { grid-template-columns: 1fr; }
+    .thumb { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Frame Player</h1>
+  <p class="sub">Filmer som spelas i loop på TV:n. Ange <code id="addr">…</code> i Frame-appen.</p>
+
+  <label class="drop" id="drop">
+    <strong>Släpp filmer här eller klicka för att välja</strong>
+    MP4 (H.264), 16:9 – t.ex. 1920×1080 eller 3840×2160 från TouchDesigner
+    <input type="file" id="file" accept="video/*,.mov,.mkv,.mxf" multiple hidden>
+  </label>
+  <div class="uploads" id="uploads"></div>
+
+  <h2>Spellista</h2>
+  <div class="list" id="list"></div>
+
+  <h2>Uppspelning</h2>
+  <div class="settings">
+    <label>Toning mellan filmer <input type="number" id="crossfade" min="0" max="10" step="0.5"> s</label>
+    <label><input type="checkbox" id="shuffle"> Blanda ordning</label>
+    <label>Bild
+      <select id="fit">
+        <option value="contain">Hela bilden (svarta kanter vid behov)</option>
+        <option value="cover">Fyll skärmen (beskär)</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="showTitle"> Visa titel en stund</label>
+  </div>
+
+  <p class="tip">
+    <b>Export från TouchDesigner:</b> Movie File Out TOP → Type: Movie, Movie Codec: <b>H.264</b> (eller H.265),
+    upplösning 1920×1080 eller 3840×2160, 30 eller 60 fps. Gör slutet sömlöst mot början för snygg loop.
+    <span id="ffmpegTip"></span>
+  </p>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const api = (p, opts = {}) => fetch(p, {
+  ...opts,
+  headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
+}).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
+
+let data = { items: [], settings: {} };
+let editing = false;
+
+$('#addr').textContent = location.origin;
+
+function fmtSize(b) {
+  if (!b) return '';
+  return b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(1) + ' MB';
+}
+function fmtDur(s) {
+  if (!isFinite(s)) return '';
+  const m = Math.floor(s / 60), r = Math.round(s % 60);
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+async function refresh() {
+  if (editing) return;
+  try { data = await api('/api/items'); } catch (_) { return; }
+  render();
+}
+
+function render() {
+  const s = data.settings;
+  if (document.activeElement?.closest('.settings') == null) {
+    $('#crossfade').value = s.crossfade;
+    $('#shuffle').checked = !!s.shuffle;
+    $('#fit').value = s.fit;
+    $('#showTitle').checked = !!s.showTitle;
+  }
+  $('#ffmpegTip').textContent = data.ffmpeg
+    ? 'ffmpeg finns: .mov/.mkv (t.ex. ProRes/HAP) konverteras automatiskt till H.264.'
+    : 'HAP och ProRes kan inte spelas av TV:n – installera ffmpeg på datorn så konverteras de automatiskt.';
+
+  const list = $('#list');
+  // Behåll befintliga element (så att förhandsvisningar inte laddas om) – bygg om bara vid ändring.
+  const key = JSON.stringify(data.items.map((i) => [i.id, i.title, i.enabled, i.status]));
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.innerHTML = '';
+  if (!data.items.length) {
+    list.innerHTML = '<div class="empty">Inga filmer än.</div>';
+    return;
+  }
+  data.items.forEach((it, idx) => {
+    const el = document.createElement('div');
+    el.className = 'item' + (it.enabled ? '' : ' off');
+    const statusHtml = it.status === 'converting' ? '<span class="warn">Konverterar till H.264…</span>'
+      : it.status === 'error' ? `<span class="bad">${it.error || 'Fel'}</span>` : '';
+    el.innerHTML = `
+      <div class="thumb">${it.status === 'ready' ? `<video src="${it.url}#t=1" muted preload="metadata"></video>` : ''}<span class="badge"></span></div>
+      <div class="meta">
+        <input value="" aria-label="Titel">
+        <div class="info">${statusHtml} <span class="dims"></span> ${fmtSize(it.size)}</div>
+      </div>
+      <div class="actions">
+        <button data-a="up" ${idx === 0 ? 'disabled' : ''} title="Flytta upp">↑</button>
+        <button data-a="down" ${idx === data.items.length - 1 ? 'disabled' : ''} title="Flytta ner">↓</button>
+        <button data-a="toggle">${it.enabled ? 'Pausa' : 'Visa'}</button>
+        <button data-a="del" class="danger">Ta bort</button>
+      </div>`;
+    const input = el.querySelector('input');
+    input.value = it.title;
+    input.onfocus = () => { editing = true; };
+    input.onblur = async () => {
+      editing = false;
+      if (input.value !== it.title) await api(`/api/items/${it.id}`, { method: 'PATCH', body: { title: input.value } });
+      refresh();
+    };
+    input.onkeydown = (e) => { if (e.key === 'Enter') input.blur(); };
+
+    const v = el.querySelector('video');
+    if (v) {
+      v.onloadedmetadata = () => {
+        const w = v.videoWidth, h = v.videoHeight, ratio = w / h;
+        const is169 = Math.abs(ratio - 16 / 9) < 0.02;
+        el.querySelector('.dims').innerHTML = `${w}×${h} · ${fmtDur(v.duration)} ·` +
+          (is169 ? '' : ' <span class="warn">ej 16:9</span> ·');
+        el.querySelector('.badge').textContent = h >= 2160 ? '4K' : h >= 1080 ? 'HD' : '';
+      };
+      v.onerror = () => {
+        el.querySelector('.dims').innerHTML = '<span class="bad">Kan inte spelas i webbläsaren – kontrollera codec (H.264)</span> ·';
+      };
+      el.querySelector('.thumb').onmouseenter = () => v.play().catch(() => {});
+      el.querySelector('.thumb').onmouseleave = () => v.pause();
+    }
+
+    el.querySelector('.actions').onclick = async (e) => {
+      const a = e.target.dataset.a;
+      if (!a) return;
+      if (a === 'del') {
+        if (!confirm(`Ta bort "${it.title}"?`)) return;
+        await api(`/api/items/${it.id}`, { method: 'DELETE' });
+      } else if (a === 'toggle') {
+        await api(`/api/items/${it.id}`, { method: 'PATCH', body: { enabled: !it.enabled } });
+      } else {
+        const ids = data.items.map((x) => x.id);
+        const j = a === 'up' ? idx - 1 : idx + 1;
+        [ids[idx], ids[j]] = [ids[j], ids[idx]];
+        await api('/api/order', { method: 'POST', body: { ids } });
+      }
+      refresh();
+    };
+    list.appendChild(el);
+  });
+}
+
+// ---------- uppladdning ----------
+function upload(file) {
+  const row = document.createElement('div');
+  row.className = 'up';
+  row.innerHTML = `<span></span><div class="bar"><i></i></div>`;
+  row.querySelector('span').textContent = `Laddar upp ${file.name} (${fmtSize(file.size)})`;
+  $('#uploads').appendChild(row);
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', '/api/upload');
+    xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) row.querySelector('i').style.width = (100 * e.loaded / e.total) + '%';
+    };
+    xhr.onload = () => {
+      if (xhr.status < 300) {
+        row.remove();
+      } else {
+        row.classList.add('err');
+        let msg = xhr.statusText;
+        try { msg = JSON.parse(xhr.responseText).error; } catch (_) {}
+        row.querySelector('span').textContent = `${file.name}: ${msg}`;
+        setTimeout(() => row.remove(), 12000);
+      }
+      refresh();
+      resolve();
+    };
+    xhr.onerror = () => {
+      row.classList.add('err');
+      row.querySelector('span').textContent = `${file.name}: uppladdningen avbröts`;
+      resolve();
+    };
+    xhr.send(file);
+  });
+}
+async function uploadAll(files) {
+  for (const f of files) await upload(f); // en i taget – snällare mot nätverket
+}
+
+const drop = $('#drop');
+$('#file').onchange = (e) => { uploadAll([...e.target.files]); e.target.value = ''; };
+['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', (e) => uploadAll([...e.dataTransfer.files]));
+
+// ---------- inställningar ----------
+async function saveSettings() {
+  data.settings = await api('/api/settings', {
+    method: 'POST',
+    body: {
+      crossfade: parseFloat($('#crossfade').value) || 0,
+      shuffle: $('#shuffle').checked,
+      fit: $('#fit').value,
+      showTitle: $('#showTitle').checked,
+    },
+  });
+}
+document.querySelectorAll('.settings input, .settings select').forEach((el) => el.addEventListener('change', saveSettings));
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>
