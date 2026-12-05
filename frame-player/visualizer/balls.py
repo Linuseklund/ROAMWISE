@@ -166,11 +166,12 @@ def simulate(W, H, fps, level, onsets, seed):
 
 def render_chunk(job):
     """Renderar bildrutor [f0, f1) till en egen videofil (utan ljud)."""
-    (f0, f1, W, H, fps, X, Y, R, L, color, level, trail, crf, preset, out) = job
+    (f0, f1, W, H, fps, X, Y, R, L, color, level, trail, crf, preset, maxrate, out) = job
     enc = subprocess.Popen(
         ['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}',
          '-r', str(fps), '-i', '-', '-c:v', 'libx264', '-preset', preset, '-crf', str(crf),
          '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-level', '5.1' if H > 1080 else '4.2',
+         *(['-maxrate', maxrate, '-bufsize', maxrate] if maxrate else []),
          '-threads', '2', out],
         stdin=subprocess.PIPE)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
@@ -253,7 +254,7 @@ def render(args):
     n_chunks = max(1, min(workers * 3, n_frames // (fps * 5) or 1))
     bounds = np.linspace(0, n_frames, n_chunks + 1).astype(int)
     jobs = [(int(bounds[k]), int(bounds[k + 1]), W, H, fps, X, Y, R, L, color, level,
-             args.trail, args.crf, args.preset, os.path.join(tmp, f'del{k:03d}.mp4'))
+             args.trail, args.crf, args.preset, args.maxrate, os.path.join(tmp, f'del{k:03d}.mp4'))
             for k in range(n_chunks)]
     print(f'Renderar {n_chunks} delar på {workers} kärnor …', file=sys.stderr)
     done = 0
@@ -295,4 +296,5 @@ if __name__ == '__main__':
     ap.add_argument('--crf', type=int, default=18)
     ap.add_argument('--preset', default='medium')
     ap.add_argument('--workers', type=int, default=0, help='0 = alla kärnor')
+    ap.add_argument('--maxrate', default='', help='t.ex. 7M för att begränsa filstorleken')
     render(ap.parse_args())
