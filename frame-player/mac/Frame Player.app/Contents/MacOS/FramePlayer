@@ -1,5 +1,6 @@
 #!/bin/zsh
 # Frame Player – startar servern (om den inte redan kör) och öppnar fjärrkontrollen.
+export PATH="$HOME/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"
 DIR="$HOME/Desktop/SAMSUNG APP/frame-player"
 URL="http://localhost:8080"
 LOG="$HOME/Library/Logs/frame-player.log"
