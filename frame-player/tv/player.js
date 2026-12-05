@@ -99,6 +99,64 @@
     });
   }
 
+  // ---------- live-kanal: direkta ändringar och fjärrkontroll från mobilen ----------
+
+  var events = null;
+
+  function connectEvents() {
+    if (typeof window.EventSource === 'undefined' || !server) return;
+    if (events) events.close();
+    events = new EventSource(server + '/api/events?role=tv');
+    events.addEventListener('hello', function () { reportStatus(); });
+    events.addEventListener('playlist', function (e) {
+      var d = JSON.parse(e.data);
+      if (d.version !== playlist.version) poll();
+    });
+    events.addEventListener('command', function (e) {
+      handleCommand(JSON.parse(e.data));
+    });
+    // EventSource återansluter själv om servern startas om.
+  }
+
+  function handleCommand(cmd) {
+    switch (cmd.action) {
+      case 'next': next(); showOsd('Nästa'); break;
+      case 'prev': prev(); showOsd('Föregående'); break;
+      case 'toggle': togglePause(); break;
+      case 'play': if (video.paused) togglePause(); break;
+      case 'pause': if (!video.paused) togglePause(); break;
+      case 'goto': gotoItem(cmd.id); break;
+    }
+  }
+
+  function gotoItem(id) {
+    for (var k = 0; k < order.length; k++) {
+      var item = playlist.items[order[k]];
+      if (item && item.id === id) {
+        pos = k;
+        transitionTo(item);
+        return;
+      }
+    }
+    // Inte i spellistan ännu (t.ex. nyss uppladdad) – hämta och försök igen.
+    getJSON(server + '/api/playlist', function (data) {
+      applyPlaylist(data);
+      for (var k = 0; k < order.length; k++) {
+        if (playlist.items[order[k]].id === id) { pos = k; transitionTo(playlist.items[order[k]]); return; }
+      }
+    }, function () {});
+  }
+
+  function reportStatus() {
+    if (!server) return;
+    try {
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', server + '/api/status');
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.send(JSON.stringify({ currentId: currentId, paused: paused, index: pos, total: playlist.items.length }));
+    } catch (e) { /* ignore */ }
+  }
+
   function applyPlaylist(data) {
     var oldItems = playlist.items;
     playlist = data;
@@ -110,7 +168,7 @@
 
     if (!data.items.length) {
       stop();
-      showMessage('Inga filmer än', 'Ladda upp filmer på <b>' + server + '</b> från datorn.');
+      showMessage('Inga filmer än', 'Ladda upp filmer från mobilen eller datorn på <b>' + server + '</b>');
       return;
     }
     hideMessage();
@@ -161,6 +219,7 @@
       var p = video.play();
       if (p && p.catch) p.catch(function () {});
       paused = false;
+      reportStatus();
     };
     if (video.classList.contains('visible') && fade > 0) {
       fadingOut = true;
@@ -177,6 +236,7 @@
     video.removeAttribute('src');
     video.load();
     video.classList.remove('visible');
+    reportStatus();
   }
 
   video.addEventListener('playing', function () {
@@ -217,6 +277,7 @@
     if (!currentId) return;
     if (video.paused) { video.play(); paused = false; showOsd('▶'); }
     else { video.pause(); paused = true; showOsd('❚❚'); }
+    reportStatus();
   }
 
   // ---------- overlays ----------
@@ -273,6 +334,7 @@
       playlist.version = -1;
       applyPlaylist(data);
       poll();
+      connectEvents();
     }, function () {
       document.getElementById('setupError').textContent = 'Hittade ingen server på ' + candidate;
     });
@@ -338,5 +400,5 @@
   // ---------- start ----------
 
   tvSetup();
-  if (server) poll(); else openSetup();
+  if (server) { poll(); connectEvents(); } else openSetup();
 })();

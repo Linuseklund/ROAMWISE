@@ -12,7 +12,10 @@ html, body {
 /* 16:9-scen som alltid fyller skärmen (TV:n är 16:9). */
 #stage {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background: #000;
 }
 
@@ -44,7 +47,10 @@ html, body {
 
 #message, #setup {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
   align-items: center;
   justify-content: center;

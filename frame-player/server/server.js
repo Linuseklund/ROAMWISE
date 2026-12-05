@@ -35,6 +35,7 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.mp4': 'video/mp4',
@@ -78,11 +79,25 @@ function newItem(file, extra = {}) {
 
 let state = loadState();
 
+// ---------- live-kanal (Server-Sent Events) ----------
+// TV:n och mobilen håller en öppen anslutning till /api/events och får
+// ändringar och fjärrkontrollskommandon direkt.
+const sseClients = new Set();
+let nowPlaying = { currentId: null, paused: false, index: -1, total: 0, at: null };
+
+function broadcast(event, data) {
+  const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of sseClients) res.write(msg);
+}
+
+setInterval(() => { for (const res of sseClients) res.write(': ping\n\n'); }, 20000).unref();
+
 function save() {
   state.version += 1;
   const tmp = STATE_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
   fs.renameSync(tmp, STATE_FILE);
+  broadcast('playlist', { version: state.version });
 }
 save();
 
@@ -227,6 +242,55 @@ async function handle(req, res) {
     });
   }
 
+  // Live-kanal: playlist-ändringar, fjärrkontrollskommandon och "spelas nu".
+  if (p === '/api/events' && req.method === 'GET') {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Connection': 'keep-alive',
+      'Access-Control-Allow-Origin': '*',
+    });
+    res.write('retry: 3000\n');
+    res.write(`event: hello\ndata: ${JSON.stringify({ version: state.version, nowPlaying })}\n\n`);
+    res.isTv = url.searchParams.get('role') === 'tv';
+    sseClients.add(res);
+    if (res.isTv) broadcast('tv', { connected: true });
+    req.on('close', () => {
+      sseClients.delete(res);
+      if (res.isTv && ![...sseClients].some((r) => r.isTv)) broadcast('tv', { connected: false });
+    });
+    return;
+  }
+
+  // Fjärrkontroll från mobilen: { action: next | prev | toggle | play | pause | goto, id? }
+  if (p === '/api/command' && req.method === 'POST') {
+    const body = await readBody(req);
+    const actions = ['next', 'prev', 'toggle', 'play', 'pause', 'goto'];
+    if (!actions.includes(body.action)) return json(res, 400, { error: 'Okänt kommando' });
+    if (body.action === 'goto' && !state.items.some((it) => it.id === body.id)) return json(res, 404, { error: 'Finns inte' });
+    broadcast('command', { action: body.action, id: body.id || null });
+    const tvs = [...sseClients].filter((r) => r.isTv).length;
+    return json(res, 200, { ok: true, tvs });
+  }
+
+  // TV:n rapporterar vad som spelas.
+  if (p === '/api/status' && req.method === 'POST') {
+    const body = await readBody(req);
+    nowPlaying = {
+      currentId: typeof body.currentId === 'string' ? body.currentId : null,
+      paused: !!body.paused,
+      index: Number(body.index) || 0,
+      total: Number(body.total) || 0,
+      at: new Date().toISOString(),
+    };
+    broadcast('status', nowPlaying);
+    return json(res, 200, { ok: true });
+  }
+
+  if (p === '/api/status' && req.method === 'GET') {
+    return json(res, 200, { ...nowPlaying, tvConnected: [...sseClients].some((r) => r.isTv) });
+  }
+
   if (p === '/api/items' && req.method === 'GET') {
     return json(res, 200, { version: state.version, settings: state.settings, ffmpeg: HAS_FFMPEG, items: state.items.map(publicItem) });
   }
@@ -333,7 +397,7 @@ server.listen(PORT, '0.0.0.0', () => {
   const ips = Object.values(os.networkInterfaces()).flat()
     .filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
   console.log('\nFrame Player-server igång');
-  console.log(`  Ladda upp filmer:  http://localhost:${PORT}`);
-  for (const ip of ips) console.log(`  Adress för TV:n:   http://${ip}:${PORT}`);
+  console.log(`  På datorn:          http://localhost:${PORT}`);
+  for (const ip of ips) console.log(`  Mobil och TV:       http://${ip}:${PORT}`);
   console.log(`  ffmpeg: ${HAS_FFMPEG ? 'ja – .mov/.avi/.mkv konverteras automatiskt' : 'nej – ladda upp MP4 (H.264)'}\n`);
 });
