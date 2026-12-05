@@ -40,9 +40,10 @@ def envelopes(level, onsets, fps, release=0.55):
     return env
 
 
-def make_clusters(seed):
+def make_clusters(seed, scale=1.0, gray=False):
     rng = np.random.default_rng(seed)
     cl = []
+    N_PER = int(globals()['N_PER'] * scale ** 1.5)   # större moln -> fler partiklar
     for c in range(N_CLUSTERS):
         band = c % len(BANDS)
         # Partiklarnas grundform: en mjuk klump + några spiralarmar (tentakler).
@@ -54,22 +55,32 @@ def make_clusters(seed):
         arm = np.stack([np.cos(ang) * rad, np.sin(ang) * rad], 1)
         u = np.concatenate([blob, arm]).astype(np.float32)
         base = np.array(BANDS[band][3])
-        col = np.clip(base + rng.normal(0, 0.07, (N_PER, 3)), 0, 1).astype(np.float32)
+        if gray:
+            # Gråskala: varje band får sin egen grå ton (bas mörkare, diskant ljusast).
+            g = 0.55 + 0.1 * band + rng.normal(0, 0.06, (N_PER, 1))
+            col = np.clip(np.repeat(g, 3, 1), 0, 1).astype(np.float32)
+        else:
+            col = np.clip(base + rng.normal(0, 0.07, (N_PER, 3)), 0, 1).astype(np.float32)
         cl.append(dict(
             band=band,
             u=u,
             r=np.linalg.norm(u, axis=1),
             col=col,
-            w=rng.lognormal(0, 0.55, N_PER).astype(np.float32),   # partikelns ljusstyrka
+            w=(rng.lognormal(0, 0.55, N_PER) * scale ** 0.25).astype(np.float32),   # partikelns ljusstyrka
             # Brusfält (summa av sinusvågor) som får formen att bölja organiskt.
             F=rng.normal(0, 1.6, (3, 2, 2)).astype(np.float32),
             Wt=rng.uniform(0.25, 0.9, (3, 2)),
             Ph=rng.uniform(0, 2 * np.pi, (3, 2)),
             Amp=np.array([0.55, 0.3, 0.16]),
             twist=rng.uniform(0.6, 1.6) * rng.choice([-1, 1]),
-            spread=rng.uniform(0.75, 1.25),
+            spread=rng.uniform(0.75, 1.25) * scale,
+            # Varje partikel har egen banfart och eget lilla kretslopp -> de glider om varandra.
+            om=(rng.normal(0, 0.55, N_PER) + rng.choice([-1, 1]) * 0.25).astype(np.float32),
+            wob_f=rng.uniform(0.3, 1.1, N_PER).astype(np.float32),
+            wob_p=rng.uniform(0, 2 * np.pi, N_PER).astype(np.float32),
+            rad_f=rng.uniform(0.15, 0.5, N_PER).astype(np.float32),
             # Långsam vandring: Lissajous-bana för molnets mål.
-            liss=rng.uniform(0.012, 0.035, 2), lph=rng.uniform(0, 2 * np.pi, 2),
+            liss=rng.uniform(0.006, 0.018, 2), lph=rng.uniform(0, 2 * np.pi, 2),
             home=rng.uniform([0.15, 0.2], [0.85, 0.8]),
         ))
     return cl
@@ -94,14 +105,14 @@ def simulate_centers(clusters, env, level, fps, W, H, seed):
                 (c['home'][0] + 0.28 * np.sin(2 * np.pi * c['liss'][0] * t + c['lph'][0])) * W,
                 (c['home'][1] + 0.25 * np.sin(2 * np.pi * c['liss'][1] * t + c['lph'][1])) * H,
             ])
-            acc = (target - pos[k]) * 0.35 - vel[k] * 0.9
+            acc = (target - pos[k]) * 0.18 - vel[k] * 0.8
             if e > prev_env[k] + 0.25:       # nytt anslag -> mjuk knuff
                 a = rng.uniform(0, 2 * np.pi)
-                vel[k] += np.array([np.cos(a), np.sin(a)]) * H * 0.18 * e
+                vel[k] += np.array([np.cos(a), np.sin(a)]) * H * 0.08 * e
             vel[k] += acc * dt
             pos[k] += vel[k] * dt
             pos[k] = np.clip(pos[k], [W * 0.06, H * 0.08], [W * 0.94, H * 0.92])
-            tau[k] += dt * (0.12 + 0.5 * e + 0.15 * level[f, c['band']])
+            tau[k] += dt * (0.06 + 0.22 * e + 0.08 * level[f, c['band']])
             prev_env[k] = e
         C[f] = pos
         TAU[f] = tau
@@ -115,7 +126,12 @@ def particle_positions(c, center, tau, e, H):
         arg = u @ c['F'][o] * (1 + o)          # (N,2)
         d += c['Amp'][o] * np.sin(arg + tau * c['Wt'][o] + c['Ph'][o])
     p = u + d * 0.6
-    th = tau * 0.35 + c['twist'] * np.exp(-c['r'] * 0.8)   # virvel, starkast i mitten
+    # Egen radie som andas och eget litet kretslopp per partikel.
+    p = p * (1 + 0.18 * np.sin(tau * c['rad_f'] + c['wob_p']))[:, None]
+    p = p + 0.14 * np.stack([np.cos(tau * c['wob_f'] + c['wob_p']),
+                             np.sin(tau * c['wob_f'] * 1.3 + c['wob_p'])], 1)
+    # Differentiell virvel: varje partikel roterar i egen takt, så de passerar varandra.
+    th = tau * (0.25 + c['om']) + c['twist'] * np.exp(-c['r'] * 0.8)
     cs, sn = np.cos(th), np.sin(th)
     p = np.stack([p[:, 0] * cs - p[:, 1] * sn, p[:, 0] * sn + p[:, 1] * cs], 1)
     spread = H * 0.055 * c['spread'] * (1 + 0.55 * e)
@@ -140,7 +156,7 @@ def up2(a):
 
 
 def render_chunk(job):
-    (f0, f1, W, H, fps, clusters, C, TAU, env, level, trail, crf, preset, maxrate, out) = job
+    (f0, f1, W, H, fps, clusters, C, TAU, env, level, trail, crf, preset, maxrate, gray, out) = job
     s = H / 1080.0
     enc = subprocess.Popen(
         ['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}',
@@ -151,7 +167,8 @@ def render_chunk(job):
         stdin=subprocess.PIPE)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     vign = 1 - 0.6 * (((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H * 0.75)) ** 2)
-    bg = np.stack([0.010 * vign, 0.014 * vign, 0.030 * vign], -1).clip(0, 1).astype(np.float32)
+    bgc = (0.016, 0.016, 0.016) if gray else (0.010, 0.014, 0.030)
+    bg = np.stack([bgc[0] * vign, bgc[1] * vign, bgc[2] * vign], -1).clip(0, 1).astype(np.float32)
     del yy, xx
     acc = np.zeros((3, H, W), np.float32)   # en kontinuerlig matris per färgkanal
     rng = np.random.default_rng(f0)
@@ -199,7 +216,7 @@ def render(args):
     audio = load_audio(args.audio, args.start, args.seconds)
     level, onsets, n_frames = analyze(audio, fps)
     env = envelopes(level, onsets, fps)
-    clusters = make_clusters(args.seed)
+    clusters = make_clusters(args.seed, args.scale, args.gray)
     C, TAU = simulate_centers(clusters, env, level, fps, W, H, args.seed)
     print(f'{len(audio) / SR:.1f} s, {n_frames} bildrutor', file=sys.stderr)
 
@@ -208,7 +225,7 @@ def render(args):
     n_chunks = max(1, min(workers * 3, n_frames // (fps * 5) or 1))
     bounds = np.linspace(0, n_frames, n_chunks + 1).astype(int)
     jobs = [(int(bounds[k]), int(bounds[k + 1]), W, H, fps, clusters, C, TAU, env, level,
-             args.trail, args.crf, args.preset, args.maxrate, os.path.join(tmp, f'del{k:03d}.mp4'))
+             args.trail, args.crf, args.preset, args.maxrate, args.gray, os.path.join(tmp, f'del{k:03d}.mp4'))
             for k in range(n_chunks)]
     print(f'Renderar {n_chunks} delar på {workers} kärnor …', file=sys.stderr)
     done = 0
@@ -247,6 +264,8 @@ if __name__ == '__main__':
     ap.add_argument('--seconds', type=float, default=0, help='0 = hela låten')
     ap.add_argument('--seed', type=int, default=11)
     ap.add_argument('--trail', type=float, default=0.35, help='0 = inga svansar, 0.85 = långa')
+    ap.add_argument('--scale', type=float, default=1.0, help='molnens storlek, 2 = dubbelt så stora')
+    ap.add_argument('--gray', action='store_true', help='gråskala i stället för färg')
     ap.add_argument('--crf', type=int, default=20)
     ap.add_argument('--preset', default='medium')
     ap.add_argument('--maxrate', default='')
