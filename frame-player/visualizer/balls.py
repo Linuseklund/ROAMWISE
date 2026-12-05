@@ -72,12 +72,12 @@ def analyze(audio, fps):
     k = max(3, int(fps * 0.4))
     kernel = np.ones(k) / k
     onsets = np.zeros_like(level)
-    refractory = [int(fps * x) for x in (0.18, 0.18, 0.14, 0.12, 0.10)]
+    refractory = [int(fps * x) for x in (0.45, 0.45, 0.45, 0.45, 0.45)]  # ungefär ett taktslag
     for b in range(len(BANDS)):
         mean = np.convolve(flux[:, b], kernel, mode='same')
         sq = np.convolve(flux[:, b] ** 2, kernel, mode='same')
         std = np.sqrt(np.maximum(sq - mean ** 2, 0))
-        thr = mean + 1.2 * std + 0.04
+        thr = mean + 1.6 * std + 0.06
         last = -10 ** 9
         for f in range(1, n_frames - 1):
             v = flux[f, b]
@@ -104,7 +104,7 @@ class Balls:
         self.y = H - self.r0 - rng.uniform(0, H * 0.5, n)
         self.vx = rng.normal(0, 60 * s, n)
         self.vy = np.zeros(n)
-        self.g = 2600.0 * s
+        self.g = 1100.0 * s  # låg tyngdkraft = lugnare, svävande studsar
         self.rng = rng
         self.s = s
 
@@ -117,7 +117,7 @@ class Balls:
         # Bara bollar som är på väg ner eller nära golvet får skjuts – då studsar de i takt
         # i stället för att samlas i taket.
         ready = (self.vy >= 0) & (self.y > H * 0.62)
-        kick = (hit > 0) & ready
+        kick = (hit > 0) & ready & (self.rng.random(len(hit)) < 0.5)  # ungefär hälften per anslag
         if kick.any():
             height = (0.10 + 0.42 * hit[kick]) * H * (30 * self.s / self.r0[kick]) ** 0.3
             height *= self.rng.uniform(0.75, 1.15, kick.sum())
@@ -133,8 +133,8 @@ class Balls:
         floor = H - r
         below = self.y > floor
         self.y[below] = floor[below]
-        self.vy[below] = -self.vy[below] * 0.55
-        self.vy[below & (np.abs(self.vy) < 60 * self.s)] = 0
+        self.vy[below] = -self.vy[below] * 0.45
+        self.vy[below & (np.abs(self.vy) < 40 * self.s)] = 0
         top = self.y < r
         self.y[top] = r[top]
         self.vy[top] = np.abs(self.vy[top]) * 0.5
