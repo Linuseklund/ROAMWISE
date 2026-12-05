@@ -46,7 +46,7 @@ const MIME = {
 
 // ---------- state ----------
 
-const DEFAULT_SETTINGS = { crossfade: 1.5, shuffle: false, fit: 'contain', showTitle: false };
+const DEFAULT_SETTINGS = { crossfade: 1.5, shuffle: false, fit: 'contain', showTitle: false, sound: true };
 
 function loadState() {
   let state = { version: 1, settings: { ...DEFAULT_SETTINGS }, items: [] };
@@ -363,6 +363,7 @@ async function handle(req, res) {
     if (typeof body.shuffle === 'boolean') s.shuffle = body.shuffle;
     if (body.fit === 'contain' || body.fit === 'cover') s.fit = body.fit;
     if (typeof body.showTitle === 'boolean') s.showTitle = body.showTitle;
+    if (typeof body.sound === 'boolean') s.sound = body.sound;
     save();
     return json(res, 200, s);
   }

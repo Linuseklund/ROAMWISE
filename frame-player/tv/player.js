@@ -161,6 +161,7 @@
     var oldItems = playlist.items;
     playlist = data;
     video.classList.toggle('cover', data.settings.fit === 'cover');
+    video.muted = data.settings.sound === false;
     video.style.transition = 'opacity ' + Math.max(0.05, data.settings.crossfade / 2) + 's ease';
 
     var changedSet = oldItems.map(function (i) { return i.id; }).join() !== data.items.map(function (i) { return i.id; }).join();
@@ -215,9 +216,13 @@
       currentId = item.id;
       video.loop = playlist.items.length === 1;
       video.src = server + item.url;
+      video.muted = playlist.settings.sound === false;
       video.load();
       var p = video.play();
-      if (p && p.catch) p.catch(function () {});
+      if (p && p.catch) p.catch(function () {
+        // Om uppspelning med ljud nekas: spela ljudlöst hellre än inte alls.
+        if (!video.muted) { video.muted = true; video.play(); }
+      });
       paused = false;
       reportStatus();
     };

@@ -154,6 +154,7 @@
         <option value="cover">Fyll skärmen</option>
       </select>
     </label>
+    <label>Ljud på TV:n <input type="checkbox" class="switch" id="sound"></label>
     <label>Visa titel en stund <input type="checkbox" class="switch" id="showTitle"></label>
   </div>
 
@@ -225,6 +226,7 @@ function render() {
     $('#shuffle').checked = !!s.shuffle;
     $('#fit').value = s.fit;
     $('#showTitle').checked = !!s.showTitle;
+    $('#sound').checked = s.sound !== false;
   }
   $('#ffmpegTip').textContent = data.ffmpeg
     ? 'Filmer från mobilen (.mov/HEVC), ProRes och HAP konverteras automatiskt.'
@@ -385,6 +387,7 @@ async function saveSettings() {
       shuffle: $('#shuffle').checked,
       fit: $('#fit').value,
       showTitle: $('#showTitle').checked,
+      sound: $('#sound').checked,
     },
   });
 }
