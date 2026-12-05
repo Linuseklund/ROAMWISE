@@ -28,8 +28,10 @@ BANDS = [
     ('högmid', 1200, 5000, (0.24, 0.90, 0.76)),   # turkos
     ('diskant', 5000, 16000, (0.45, 0.50, 1.00)), # blålila
 ]
-N_BALLS = 100
+N_BALLS = 40
 SR = 44100
+_l = np.array([-0.45, -0.55, 0.70]); LIGHT = _l / np.linalg.norm(_l)
+_h = LIGHT + np.array([0, 0, 1.0]); HALF = _h / np.linalg.norm(_h)
 
 
 def load_audio(path, start, seconds):
@@ -72,7 +74,7 @@ def analyze(audio, fps):
     k = max(3, int(fps * 0.4))
     kernel = np.ones(k) / k
     onsets = np.zeros_like(level)
-    refractory = [int(fps * x) for x in (0.45, 0.45, 0.45, 0.45, 0.45)]  # ungefär ett taktslag
+    refractory = [int(fps * x) for x in (0.7, 0.7, 0.7, 0.7, 0.7)]  # högst ett anslag per ~1,5 taktslag
     for b in range(len(BANDS)):
         mean = np.convolve(flux[:, b], kernel, mode='same')
         sq = np.convolve(flux[:, b] ** 2, kernel, mode='same')
@@ -96,7 +98,7 @@ class Balls:
         n = len(self.band)
         # Storlek: log-likformig; basbollar lite större, diskantbollar lite mindre.
         size_bias = np.array([1.35, 1.2, 1.0, 0.85, 0.7])[self.band]
-        self.r0 = np.exp(rng.uniform(np.log(12), np.log(58), n)) * size_bias * s
+        self.r0 = np.exp(rng.uniform(np.log(22), np.log(80), n)) * size_bias * s
         hue_jitter = rng.uniform(-0.08, 0.08, (n, 3))
         base = np.array([BANDS[b][3] for b in self.band])
         self.color = np.clip(base + hue_jitter, 0, 1).astype(np.float32)
@@ -104,7 +106,7 @@ class Balls:
         self.y = H - self.r0 - rng.uniform(0, H * 0.5, n)
         self.vx = rng.normal(0, 60 * s, n)
         self.vy = np.zeros(n)
-        self.g = 1100.0 * s  # låg tyngdkraft = lugnare, svävande studsar
+        self.g = 750.0 * s  # låg tyngdkraft = lugna, svävande studsar
         self.rng = rng
         self.s = s
 
@@ -117,7 +119,7 @@ class Balls:
         # Bara bollar som är på väg ner eller nära golvet får skjuts – då studsar de i takt
         # i stället för att samlas i taket.
         ready = (self.vy >= 0) & (self.y > H * 0.62)
-        kick = (hit > 0) & ready & (self.rng.random(len(hit)) < 0.5)  # ungefär hälften per anslag
+        kick = (hit > 0) & ready & (self.rng.random(len(hit)) < 0.35)  # ungefär var tredje boll per anslag
         if kick.any():
             height = (0.10 + 0.42 * hit[kick]) * H * (30 * self.s / self.r0[kick]) ** 0.3
             height *= self.rng.uniform(0.75, 1.15, kick.sum())
@@ -173,17 +175,30 @@ def render_chunk(job):
         stdin=subprocess.PIPE)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     vign = 1 - 0.55 * (((xx - W / 2) / (W / 2)) ** 2 + ((yy - H * 0.55) / (H * 0.8)) ** 2)
-    bg = np.stack([0.030 * vign, 0.032 * vign, 0.045 * vign], -1).clip(0, 1).astype(np.float32)
+    floor = np.clip((yy - H * 0.72) / (H * 0.28), 0, 1) ** 1.5 * 0.07
+    bg = np.stack([0.030 * vign + floor, 0.032 * vign + floor * 0.95, 0.045 * vign + floor * 0.9], -1).clip(0, 1).astype(np.float32)
     frame = bg.copy()
-    glow_k = 2.1
+    glow_k = 1.9
     warm = 15  # bygg upp svansarna några bildrutor innan delen börjar
     for f in range(max(0, f0 - warm), f1):
         frame -= bg
         frame *= trail
         frame += bg
-        bass = level[f, 0] * 0.6 + level[f, 1] * 0.4
-        frame[H - 3:, :, :] += np.array([0.10, 0.06, 0.04], np.float32) * bass
         x, y, r, lvl = X[f], Y[f], R[f], L[f]
+        # Mjuka skuggor på golvet: mörkare och skarpare ju närmare golvet bollen är.
+        for i in range(len(r)):
+            rr = float(r[i])
+            gap = max(0.0, H - (y[i] + rr))
+            k = 1.0 / (1.0 + gap / (H * 0.25))
+            sw, sh = rr * (1.1 + 0.6 * (1 - k)), rr * 0.18 + 4
+            x0, x1 = int(max(0, x[i] - sw * 1.6)), int(min(W, x[i] + sw * 1.6))
+            y0 = int(max(0, H - sh * 3))
+            if x0 >= x1:
+                continue
+            ex = (xx[y0:H, x0:x1] - x[i]) / sw
+            ey = (yy[y0:H, x0:x1] - (H - 2)) / sh
+            shadow = np.exp(-(ex * ex + ey * ey) * 1.5) * 0.85 * k
+            frame[y0:H, x0:x1] *= (1 - shadow)[..., None]
         for i in np.argsort(-r):  # stora först, små ovanpå
             rr = float(r[i])
             gr = rr * glow_k
@@ -194,15 +209,24 @@ def render_chunk(job):
             px = xx[y0:y1, x0:x1] - x[i]
             py = yy[y0:y1, x0:x1] - y[i]
             d = np.sqrt(px * px + py * py)
-            body = np.clip(rr - d + 0.5, 0, 1)                              # kantutjämnad skiva
-            shade = 0.75 + 0.25 * np.clip(-(px + py) / (rr * 1.6), -1, 1)   # ljus uppifrån vänster
-            halo = np.exp(-np.maximum(d - rr, 0) ** 2 / (2 * (rr * 0.3) ** 2)) * (d > rr)
-            col = color[i] * (0.55 + 0.6 * float(lvl[i]))
+            body = np.clip(rr - d + 0.5, 0, 1)                       # kantutjämnad skiva
+            # Klotets normal -> ljussättning (ljus snett uppifrån vänster, mot betraktaren).
+            nx, ny = px / rr, py / rr
+            nz = np.sqrt(np.clip(1 - nx * nx - ny * ny, 0, 1))
+            diffuse = np.clip(nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2], 0, 1)
+            spec = np.clip(nx * HALF[0] + ny * HALF[1] + nz * HALF[2], 0, 1) ** 48
+            rim = (1 - nz) ** 3
+            e = float(lvl[i])
+            col = color[i] * (0.75 + 0.45 * e)
+            shade = col * (0.10 + 0.95 * diffuse)[..., None] \
+                + (spec * (0.75 + 0.25 * e))[..., None] \
+                + (rim * (0.15 + 0.35 * e))[..., None] * col
+            halo = np.exp(-np.maximum(d - rr, 0) ** 2 / (2 * (rr * 0.25) ** 2)) * (d > rr)
             patch = frame[y0:y1, x0:x1]
             a = body[..., None]
             patch *= (1 - a)
-            patch += a * col * shade[..., None]
-            patch += (halo * (0.12 + 0.35 * float(lvl[i])))[..., None] * col
+            patch += a * shade
+            patch += (halo * (0.04 + 0.22 * e))[..., None] * col
         if f >= f0:
             enc.stdin.write((np.clip(frame, 0, 1) ** (1 / 1.1) * 255).astype(np.uint8).tobytes())
     enc.stdin.close()
@@ -267,7 +291,7 @@ if __name__ == '__main__':
     ap.add_argument('--start', type=float, default=0)
     ap.add_argument('--seconds', type=float, default=0, help='0 = hela låten')
     ap.add_argument('--seed', type=int, default=7)
-    ap.add_argument('--trail', type=float, default=0.62, help='0 = inga svansar, 0.9 = långa')
+    ap.add_argument('--trail', type=float, default=0.35, help='0 = inga svansar, 0.9 = långa')
     ap.add_argument('--crf', type=int, default=18)
     ap.add_argument('--preset', default='medium')
     ap.add_argument('--workers', type=int, default=0, help='0 = alla kärnor')

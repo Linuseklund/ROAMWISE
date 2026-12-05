@@ -1,0 +1,20 @@
+#!/bin/zsh
+# Frame Player – startar servern (om den inte redan kör) och öppnar fjärrkontrollen.
+DIR="$HOME/Desktop/SAMSUNG APP/frame-player"
+URL="http://localhost:8080"
+LOG="$HOME/Library/Logs/frame-player.log"
+
+if ! /usr/bin/curl -s -m 1 "$URL/api/status" >/dev/null 2>&1; then
+  cd "$DIR" || { /usr/bin/osascript -e 'display alert "Frame Player" message "Hittar inte mappen SAMSUNG APP/frame-player på skrivbordet."'; exit 1; }
+  /usr/bin/nohup /usr/local/bin/node server/server.js >>"$LOG" 2>&1 &
+  for i in {1..30}; do
+    /usr/bin/curl -s -m 1 "$URL/api/status" >/dev/null 2>&1 && break
+    sleep 0.2
+  done
+fi
+
+if [ -d "/Applications/Google Chrome.app" ]; then
+  /usr/bin/open -na "Google Chrome" --args --app="$URL" --window-size=520,940
+else
+  /usr/bin/open "$URL"
+fi
