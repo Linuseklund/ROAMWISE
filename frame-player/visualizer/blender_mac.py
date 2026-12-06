@@ -29,6 +29,8 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 import paint_blender as pb  # noqa: E402
+if os.environ.get('NAT'):                       # t.ex. NAT=480x272 för glesare nät
+    pb.MX, pb.MY = (int(v) for v in os.environ['NAT'].split('x'))
 from balls import SR, analyze, load_audio  # noqa: E402
 from paint import Sim, make_pours, make_wet  # noqa: E402
 from particles import envelopes  # noqa: E402
@@ -42,6 +44,10 @@ def use_gpu():
         for d in prefs.devices:
             d.use = d.type != 'CPU'          # bara grafikkortet (CPU+GPU tillsammans är långsammare)
         bpy.context.scene.cycles.device = 'GPU'
+        try:
+            bpy.context.scene.cycles.denoising_use_gpu = True
+        except Exception:
+            pass
         bpy.context.scene.render.threads_mode = 'AUTO'
         return [d.name for d in prefs.devices]
     except Exception as e:     # faller tillbaka på processorn
