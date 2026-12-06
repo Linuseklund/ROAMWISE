@@ -42,9 +42,9 @@ PAINT = [
     (0.10, 0.14, 0.58),   # ultramarin   – diskant
 ]
 WHITE = (0.90, 0.89, 0.86)
-K_FLOW = 0.12            # flödeskoefficient: q = k·h³ (skärmhöjder/s)
-DIFF = 1.2e-4             # utjämning (ytspänning)
-H_CAP = 1.6              # tak för tjockleken vid hällningen
+K_FLOW = 0.045           # flödeskoefficient: q = k·h³ (skärmhöjder/s)
+DIFF = 2.2e-4             # utjämning (ytspänning)
+H_CAP = 2.8              # tak för tjockleken vid hällningen
 
 
 def make_pours(env, onsets, fps, seed, nx, aspect):
@@ -69,13 +69,13 @@ def make_pours(env, onsets, fps, seed, nx, aspect):
                 w = rng.uniform(0.3, 0.75)
                 xa = rng.uniform(-0.1, 1.0 - w * 0.6)
                 xb = xa + w
-            prof = gaussian_filter1d(rng.normal(0, 1, nx), rng.uniform(2.5, 6) * nx / 640, mode='wrap')
+            prof = gaussian_filter1d(rng.normal(0, 1, nx), rng.uniform(4, 9) * nx / 640, mode='wrap')
             prof = 1 + 1.1 * prof / (prof.std() + 1e-6)
             xs = (np.arange(nx) + 0.5) / nx
             edge = np.clip((xs - xa) / 0.03, 0, 1) * np.clip((xb - xs) / 0.03, 0, 1)
-            pours.append(dict(f0=f, f1=f + int(rng.uniform(2.0, 4.5) * fps), band=band,
+            pours.append(dict(f0=f, f1=f + int(rng.uniform(3.0, 6.0) * fps), band=band,
                               col=np.array(col, np.float32) * rng.uniform(0.93, 1.05),
-                              rate=rng.uniform(0.35, 0.6), prof=np.clip(prof, 0.05, None) * edge,
+                              rate=rng.uniform(0.3, 0.5), prof=np.clip(prof, 0.05, None) * edge,
                               y=rng.uniform(0.0, 0.03)))
         # Smala strålar på diskant/högmellan.
         for b in (3, 4):
@@ -168,7 +168,7 @@ def env_light(rx, ry):
     def box(cx, cy, hx, hy, soft):
         return (np.clip((hx - np.abs(rx - cx)) / soft, 0, 1) * np.clip((hy - np.abs(ry - cy)) / soft, 0, 1))
     r2 = rx * rx + ry * ry
-    return 7.0 * box(-0.22, -0.30, 0.22, 0.13, 0.07) + 3.5 * box(0.38, -0.18, 0.05, 0.25, 0.04) \
+    return 3.2 * box(-0.22, -0.30, 0.24, 0.15, 0.14) + 1.4 * box(0.38, -0.18, 0.07, 0.25, 0.10) \
         + 1.2 * np.clip(-ry, 0, 1) + 0.9 * np.exp(-r2 / 0.02)
 
 
@@ -191,11 +191,13 @@ def render_chunk(job):
     grain = gaussian_filter(rng.normal(0, 1, (H, W)).astype(np.float32), 0.8 * s)
     wall = 0.085 + 0.012 * lo / (lo.std() + 1e-6) + 0.008 * grain
     wall = (wall[..., None] * np.array([1.0, 0.98, 0.95], np.float32)).astype(np.float32)
+    pig = cv2.resize(gaussian_filter(rng.normal(0, 1, (ny, nx)), 6).astype(np.float32), (W, H))
+    pig /= pig.std() + 1e-6
     del lo, grain
     st = rng.normal(0, 1, (H // 4, W // 4)).astype(np.float32)
     st = gaussian_filter(st, (12 * s, 2.5 * s), mode='wrap')     # periodisk -> ingen söm
     stria = cv2.resize(st / (st.std() + 1e-6), (W, H), interpolation=cv2.INTER_LINEAR)
-    hs = 28.0 * s                       # visuell höjd (px per tjockleksenhet)
+    hs = 42.0 * s                       # visuell höjd (px per tjockleksenhet)
     Lk = np.array([-0.35, -0.6, 0.72], np.float32)
     Lk /= np.linalg.norm(Lk)
     Hk = Lk + np.array([0, 0, 1], np.float32)
@@ -205,12 +207,12 @@ def render_chunk(job):
         sim.step(f, pours)
         h = cv2.resize(sim.h, (W, H), interpolation=cv2.INTER_CUBIC)
         h = np.maximum(h, 0)
-        h = cv2.GaussianBlur(h, (0, 0), 2.0 * s)
+        h = cv2.GaussianBlur(h, (0, 0), 4.0 * s)
         # Flytränder: långsträckta ojämnheter som glider nedåt där färgen rinner.
         sh = int(sim.flow * H * 0.6) % H
         strie = np.roll(stria, sh, 0)
         speed = np.clip(cv2.resize(K_FLOW * sim.wet * sim.h * sim.h, (W, H)) / 0.06, 0, 1)
-        hr = h + 0.018 * h * strie * (0.3 + 0.7 * speed)
+        hr = h + 0.007 * h * strie * (0.3 + 0.7 * speed)
         C = np.stack([cv2.resize(sim.C[c], (W, H), interpolation=cv2.INTER_LINEAR) for c in range(3)], -1)
         C = np.clip(C, 0, 1)
         alpha = 1 - np.exp(-h / 0.06)
@@ -222,10 +224,15 @@ def render_chunk(job):
         ndh = np.clip(nx_ * Hk[0] + ny_ * Hk[1] + nz * Hk[2], 0, 1)
         rx, ry = 2 * nz * nx_, 2 * nz * ny_
         fres = 0.04 + 0.96 * (1 - nz) ** 5
-        refl = (env_light(rx, ry) * fres + ndh ** 250 * 2.5 + ndh ** 40 * 0.12) * alpha
+        refl = (env_light(rx, ry) * fres + ndh ** 90 * 0.55 + ndh ** 14 * 0.10) * alpha
         # Färgens kropp: tjockare = mättare/mörkare; lite ljus från sidan.
-        body = C * (0.80 + 0.20 * np.exp(-h * 1.5))[..., None]
-        diffuse = (0.55 + 0.55 * ndl / Lk[2])[..., None]
+        # Fyllig kropp: tjock färg djupare och mättad, tunna kanter ljusare (ljus tränger in).
+        depth = np.exp(-h * 0.7)
+        body = C ** (1.0 + 0.35 * (1 - depth))[..., None] * (0.70 + 0.30 * depth)[..., None]
+        body = body * (1 + 0.025 * pig)[..., None]
+        # Hålkälsskugga: fåror och veck mellan tjocka partier blir mörkare.
+        cav = np.clip((cv2.GaussianBlur(h, (0, 0), 10 * s) - h) * 1.2, 0, 0.45)
+        diffuse = ((0.40 + 0.72 * ndl / Lk[2]) * (1 - cav))[..., None]
         # Kontaktskugga på väggen bredvid tjock färg.
         shadow = cv2.GaussianBlur(np.roll(np.roll(h, sh_dy, 0), sh_dx, 1), (0, 0), 7 * s)
         wall_sh = wall * (1 - 0.6 * np.clip(shadow * 1.5, 0, 1))[..., None]
