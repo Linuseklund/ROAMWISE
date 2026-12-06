@@ -279,6 +279,7 @@ def update(S, sim, stria):
     hpx[..., 3] = 1
     S['img_h'].pixels.foreach_set(hpx.astype(np.float32).reshape(-1))
     S['img_h'].update()
+    S['img_h'].update_tag()
     # Färg (linjär) och täckning.
     C = np.stack([cv2.resize(sim.C[c], (IW, IH), interpolation=cv2.INTER_LINEAR) for c in range(3)], -1)
     C = np.clip(C, 0, 1) ** 2.2
@@ -288,6 +289,7 @@ def update(S, sim, stria):
     px = np.concatenate([C, a[..., None]], -1)
     S['img_c'].pixels.foreach_set(np.flipud(px).astype(np.float32).reshape(-1))
     S['img_c'].update()
+    S['img_c'].update_tag()
 
 
 def worker(jobfile, k):

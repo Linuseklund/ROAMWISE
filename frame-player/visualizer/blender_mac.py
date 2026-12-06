@@ -89,6 +89,8 @@ def main():
 
     S = pb.build_scene(W, H, a.samples, 1)
     print('Grafik:', use_gpu(), file=sys.stderr, flush=True)
+    if os.environ.get('NOPERSIST'):
+        bpy.context.scene.render.use_persistent_data = False
     stria = pb.stripes(3)
     work = os.path.splitext(a.out)[0] + '_delar'
     os.makedirs(work, exist_ok=True)
