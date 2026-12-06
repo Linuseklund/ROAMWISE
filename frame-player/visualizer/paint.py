@@ -42,9 +42,9 @@ PAINT = [
     (0.10, 0.14, 0.58),   # ultramarin   – diskant
 ]
 WHITE = (0.90, 0.89, 0.86)
-K_FLOW = 0.045           # flödeskoefficient: q = k·h³ (skärmhöjder/s)
-DIFF = 2.2e-4             # utjämning (ytspänning)
-H_CAP = 2.8              # tak för tjockleken vid hällningen
+K_FLOW = 0.040           # flödeskoefficient: q = k·h³ (skärmhöjder/s)
+DIFF = 3.6e-4             # utjämning (ytspänning)
+H_CAP = 3.6              # tak för tjockleken vid hällningen
 
 
 def make_pours(env, onsets, fps, seed, nx, aspect):
@@ -63,13 +63,13 @@ def make_pours(env, onsets, fps, seed, nx, aspect):
                 band = int((band + rng.integers(1, 5)) % 5)
             last, last_band = t, band
             col = WHITE if rng.random() < 0.12 else PAINT[band]
-            if rng.random() < 0.55:
+            if rng.random() < 0.7:
                 xa, xb = -0.05, 1.05
             else:
                 w = rng.uniform(0.3, 0.75)
                 xa = rng.uniform(-0.1, 1.0 - w * 0.6)
                 xb = xa + w
-            prof = gaussian_filter1d(rng.normal(0, 1, nx), rng.uniform(4, 9) * nx / 640, mode='wrap')
+            prof = gaussian_filter1d(rng.normal(0, 1, nx), rng.uniform(8, 16) * nx / 640, mode='wrap')
             prof = 1 + 1.1 * prof / (prof.std() + 1e-6)
             xs = (np.arange(nx) + 0.5) / nx
             edge = np.clip((xs - xa) / 0.03, 0, 1) * np.clip((xb - xs) / 0.03, 0, 1)
@@ -86,7 +86,7 @@ def make_pours(env, onsets, fps, seed, nx, aspect):
                 prof = np.exp(-((xs - xc) * aspect / wdt) ** 2)
                 pours.append(dict(f0=f, f1=f + int(rng.uniform(0.6, 1.6) * fps), band=b,
                                   col=np.array(PAINT[int(rng.integers(5))], np.float32),
-                                  rate=rng.uniform(0.8, 1.3), prof=prof, y=rng.uniform(0.0, 0.25)))
+                                  rate=rng.uniform(0.8, 1.3), prof=prof, y=rng.uniform(0.0, 0.03)))
     return pours
 
 
@@ -106,6 +106,12 @@ class Sim:
         gy, gx = np.mgrid[0:ny, 0:nx].astype(np.float32)
         self.gx, self.gy = gx, gy
         self.flow = 0.0
+        # Omrörningsfält: rinnande färg drar med sig grannfärgerna i slingor (marmorering).
+        r = np.random.default_rng(7)
+        self.stir = [gaussian_filter(r.normal(0, 1, (ny, nx)), (6 * ny / 270, 3 * ny / 270)).astype(np.float32)
+                     for _ in range(2)]
+        for m in self.stir:
+            m /= m.std() + 1e-6
 
     def state(self):
         return self.h.copy(), self.C.copy(), self.flow
@@ -124,7 +130,7 @@ class Sim:
                 vert = np.exp(-((self.yy - p['y']) / 0.02) ** 2).astype(np.float32)
                 add = (p['rate'] * ramp * (0.6 + 0.8 * bass) * dtf / 0.035) * vert * p['prof'][None, :]
                 add *= np.clip((H_CAP - self.h) / H_CAP, 0, 1)
-                cover = add / (add + 0.04)
+                cover = add / (add + 0.14)      # blandas delvis med färgen som redan finns
                 for c in range(3):
                     self.C[c] += (p['col'][c] - self.C[c]) * cover
                 self.h += add
@@ -148,9 +154,14 @@ class Sim:
             self.h = np.maximum(h + dt / self.dy * dh + dt * DIFF / (self.dy * self.dy) * lap, 0)
         # Ytans färg följer ytans hastighet (1,5 × medel), bakåtspårning en gång per bildruta.
         vs = 1.5 * k * self.h * self.h
-        src_y = (self.gy - vs * dtf / self.dy).astype(np.float32)
+        move = vs * dtf / self.dy                       # celler per bildruta
+        src_y = (self.gy - move).astype(np.float32)
+        ph = f * 0.004
+        side = (self.stir[0] * np.cos(ph) + self.stir[1] * np.sin(ph)) * 0.9 * np.minimum(move, 2.0)
+        src_x = (self.gx - side).astype(np.float32)
         for c in range(3):
-            self.C[c] = cv2.remap(self.C[c], self.gx, src_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            cc = cv2.remap(self.C[c], src_x, src_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            self.C[c] = cv2.GaussianBlur(cc, (0, 0), 0.4)   # färgerna flyter mjukt ihop
         self.flow += float(np.mean(vs)) * dtf
 
 
@@ -197,7 +208,7 @@ def render_chunk(job):
     st = rng.normal(0, 1, (H // 4, W // 4)).astype(np.float32)
     st = gaussian_filter(st, (12 * s, 2.5 * s), mode='wrap')     # periodisk -> ingen söm
     stria = cv2.resize(st / (st.std() + 1e-6), (W, H), interpolation=cv2.INTER_LINEAR)
-    hs = 42.0 * s                       # visuell höjd (px per tjockleksenhet)
+    hs = 55.0 * s                       # visuell höjd (px per tjockleksenhet)
     Lk = np.array([-0.35, -0.6, 0.72], np.float32)
     Lk /= np.linalg.norm(Lk)
     Hk = Lk + np.array([0, 0, 1], np.float32)
@@ -224,7 +235,7 @@ def render_chunk(job):
         ndh = np.clip(nx_ * Hk[0] + ny_ * Hk[1] + nz * Hk[2], 0, 1)
         rx, ry = 2 * nz * nx_, 2 * nz * ny_
         fres = 0.04 + 0.96 * (1 - nz) ** 5
-        refl = (env_light(rx, ry) * fres + ndh ** 90 * 0.55 + ndh ** 14 * 0.10) * alpha
+        refl = (env_light(rx, ry) * fres * 0.7 + ndh ** 60 * 0.35 + ndh ** 10 * 0.08) * alpha
         # Färgens kropp: tjockare = mättare/mörkare; lite ljus från sidan.
         # Fyllig kropp: tjock färg djupare och mättad, tunna kanter ljusare (ljus tränger in).
         depth = np.exp(-h * 0.7)
