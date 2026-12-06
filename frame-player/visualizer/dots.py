@@ -47,11 +47,11 @@ def make_params(env, level, onsets, fps, seed):
     rng = np.random.default_rng(seed)
     n = len(env)
     dt = 1.0 / fps
-    bass = smooth(np.maximum(env[:, 0], env[:, 1]), fps, 0.12)
-    mid = smooth(np.maximum(env[:, 2], env[:, 3]), fps, 0.25)
+    bass = smooth(np.maximum(env[:, 0], env[:, 1]), fps, 0.45)
+    mid = smooth(np.maximum(env[:, 2], env[:, 3]), fps, 0.8)
     high = smooth(env[:, 4], fps, 0.08)
     loud = smooth(level.mean(1), fps, 1.5)
-    tau = np.cumsum(dt * (0.22 + 0.55 * mid + 0.35 * loud))
+    tau = np.cumsum(dt * (0.09 + 0.22 * mid + 0.12 * loud))
     # Knuffar på kraftiga basslag: kameran rullar/vrids och fjädrar tillbaka.
     kick = np.zeros((n, 3))
     vel = np.zeros(3)
@@ -60,8 +60,8 @@ def make_params(env, level, onsets, fps, seed):
     for f in range(n):
         b = max(onsets[f, 0], onsets[f, 1])
         if b > 0.5 and env[f, 1] > prev + 0.3:
-            vel += rng.normal(0, 1, 3) * np.array([0.35, 0.25, 0.3]) * b
-        vel += (-pos * 6.0 - vel * 3.2) * dt
+            vel += rng.normal(0, 1, 3) * np.array([0.08, 0.06, 0.07]) * b
+        vel += (-pos * 1.5 - vel * 2.2) * dt
         pos += vel * dt
         kick[f] = pos
         prev = env[f, 1]
@@ -79,12 +79,20 @@ def rot(ax, ay, az):
 def grids():
     u, v = np.meshgrid(np.linspace(-1, 1, 42), np.linspace(-1, 1, 27))
     sheet = np.stack([u.ravel(), v.ravel()], 1)
-    a, h = np.meshgrid(np.linspace(-1, 1, 28), np.linspace(-1, 1, 32))
+    a, h = np.meshgrid(np.linspace(-1, 1, 22), np.linspace(-1, 1, 26))
     tube = np.stack([a.ravel(), h.ravel()], 1)
-    return sheet, tube
+    pts = np.concatenate([sheet, tube])
+    rng = np.random.default_rng(42)
+    n = len(pts)
+    # Varje prick: egen slumpförskjutning + eget långsamt kretslopp i 3D.
+    own = dict(jit=rng.uniform(-0.5, 0.5, (n, 3)),
+               fq=rng.uniform(0.25, 0.9, (n, 3)) * rng.choice([-1, 1], (n, 3)),
+               ph=rng.uniform(0, 2 * np.pi, (n, 3)),
+               amp=rng.uniform(0.6, 1.4, (n, 1)))
+    return sheet, tube, own
 
 
-def surfaces(sheet, tube, P, f, frac):
+def surfaces(sheet, tube, own, P, f, frac):
     """Prickarnas 3D-lägen (kamerakoordinater) vid bildruta f + frac."""
     i0 = min(int(f), len(P['tau']) - 1)
     i1 = min(i0 + 1, len(P['tau']) - 1)
@@ -120,6 +128,9 @@ def surfaces(sheet, tube, P, f, frac):
     B += np.array([1.65 + 0.3 * np.sin(t * 0.19), -0.1, 0.35])
 
     pts = np.concatenate([A, B])
+    # Prickarna svävar fritt kring sina platser – mjukt, och lite mer när musiken spelar.
+    a = (0.055 + 0.07 * mid + 0.04 * bass) * own['amp']
+    pts = pts + own['jit'] * 0.09 + a * np.sin(own['fq'] * t * 2.2 + own['ph'])
     R = rot(0.25 * np.sin(t * 0.07) + kick[0], 0.3 * np.sin(t * 0.05) + kick[1], kick[2])
     pts = pts @ R.T
     pts[:, 2] += 2.05 - 0.45 * bass + 0.25 * np.sin(t * 0.08)
@@ -137,7 +148,7 @@ def render_chunk(job):
          *(['-maxrate', maxrate, '-bufsize', maxrate] if maxrate else []),
          '-threads', '2', out],
         stdin=subprocess.PIPE)
-    sheet, tube = grids()
+    sheet, tube, own = grids()
     rng = np.random.default_rng(f0 + 7)
     foc = H * 0.95
     dot_r = 0.024                      # prickens radie i världen
@@ -150,7 +161,7 @@ def render_chunk(job):
     for f in range(f0, f1):
         bins = [np.zeros((-(-H >> lvl_b[b]), -(-W >> lvl_b[b])), np.float32) for b in range(N_BINS)]
         for j in range(SUB):
-            pts, spark, high = surfaces(sheet, tube, P, f, j / SUB)
+            pts, spark, high = surfaces(sheet, tube, own, P, f, j / SUB)
             Z = pts[:, 2]
             ok = Z > 0.3
             Z = Z[ok]
