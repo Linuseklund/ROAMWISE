@@ -205,6 +205,7 @@ def render_chunk(job):
         enc.stdin.write((np.clip(img, 0, 1) * 255).astype(np.uint8).tobytes())
     enc.stdin.close()
     enc.wait()
+    open(out + '.ok', 'w').close()      # markerar att delen är klar (för --resume)
     return out
 
 
@@ -219,7 +220,7 @@ def render(args):
     print(f'{len(audio) / SR:.1f} s, {n_frames} bildrutor', file=sys.stderr)
 
     workers = args.workers or (os.cpu_count() or 2)
-    tmp = tempfile.mkdtemp(prefix='dots-')
+    tmp = args.resume or tempfile.mkdtemp(prefix='dots-')
     n_chunks = max(1, min(workers * 3, n_frames // (fps * 5) or 1))
     bounds = np.linspace(0, n_frames, n_chunks + 1).astype(int)
     jobs = [(int(bounds[k]), int(bounds[k + 1]), W, H, fps, P,
@@ -227,8 +228,10 @@ def render(args):
             for k in range(n_chunks)]
     print(f'Renderar {n_chunks} delar på {workers} kärnor …', file=sys.stderr)
     done = 0
+    todo = [j for j in jobs if not os.path.exists(j[-1] + '.ok')]
+    print(f'{len(jobs) - len(todo)} delar redan klara, {len(todo)} kvar ({tmp})', file=sys.stderr)
     with ProcessPoolExecutor(workers) as ex:
-        for _ in ex.map(render_chunk, jobs):
+        for _ in ex.map(render_chunk, todo):
             done += 1
             print(f'  {done}/{n_chunks} delar klara', file=sys.stderr, flush=True)
 
@@ -247,6 +250,8 @@ def render(args):
     subprocess.run(cmd, check=True)
     for j in jobs:
         os.remove(j[-1])
+        if os.path.exists(j[-1] + '.ok'):
+            os.remove(j[-1] + '.ok')
     os.remove(lst)
     os.rmdir(tmp)
     print(f'Klar: {args.out}', file=sys.stderr)
@@ -265,4 +270,5 @@ if __name__ == '__main__':
     ap.add_argument('--preset', default='medium')
     ap.add_argument('--maxrate', default='')
     ap.add_argument('--workers', type=int, default=0)
+    ap.add_argument('--resume', default='', help='mapp med redan renderade delar att fortsätta från')
     render(ap.parse_args())

@@ -252,6 +252,7 @@ def render_chunk(job):
         enc.stdin.write((np.clip(img, 0, 1) ** (1 / 1.1) * 255).astype(np.uint8).tobytes())
     enc.stdin.close()
     enc.wait()
+    open(out + '.ok', 'w').close()      # markerar att delen är klar (för --resume)
     return out
 
 
@@ -280,14 +281,16 @@ def render(args):
         states.append(sim.state())
         for f in range(bounds[k], bounds[k + 1]):
             sim.step(f, pours)
-    tmp = tempfile.mkdtemp(prefix='paint-')
+    tmp = args.resume or tempfile.mkdtemp(prefix='paint-')
     jobs = [(int(bounds[k]), int(bounds[k + 1]), W, H, fps, nx, ny, wet, env, pours, states[k],
              args.crf, args.preset, args.maxrate, os.path.join(tmp, f'del{k:03d}.mp4'))
             for k in range(n_chunks)]
     print(f'Renderar {n_chunks} delar på {workers} kärnor …', file=sys.stderr)
     done = 0
+    todo = [j for j in jobs if not os.path.exists(j[-1] + '.ok')]
+    print(f'{len(jobs) - len(todo)} delar redan klara, {len(todo)} kvar ({tmp})', file=sys.stderr)
     with ProcessPoolExecutor(workers) as ex:
-        for _ in ex.map(render_chunk, jobs):
+        for _ in ex.map(render_chunk, todo):
             done += 1
             print(f'  {done}/{n_chunks} delar klara', file=sys.stderr, flush=True)
 
@@ -306,6 +309,8 @@ def render(args):
     subprocess.run(cmd, check=True)
     for j in jobs:
         os.remove(j[-1])
+        if os.path.exists(j[-1] + '.ok'):
+            os.remove(j[-1] + '.ok')
     os.remove(lst)
     os.rmdir(tmp)
     print(f'Klar: {args.out}', file=sys.stderr)
@@ -325,4 +330,5 @@ if __name__ == '__main__':
     ap.add_argument('--preset', default='medium')
     ap.add_argument('--maxrate', default='')
     ap.add_argument('--workers', type=int, default=0)
+    ap.add_argument('--resume', default='', help='mapp med redan renderade delar att fortsätta från')
     render(ap.parse_args())
