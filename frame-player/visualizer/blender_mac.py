@@ -40,7 +40,7 @@ def use_gpu():
         prefs.compute_device_type = 'METAL'
         prefs.get_devices()
         for d in prefs.devices:
-            d.use = True
+            d.use = d.type != 'CPU'          # bara grafikkortet (CPU+GPU tillsammans är långsammare)
         bpy.context.scene.cycles.device = 'GPU'
         bpy.context.scene.render.threads_mode = 'AUTO'
         return [d.name for d in prefs.devices]
@@ -57,7 +57,8 @@ def main():
     ap.add_argument('--size', default='1920x1080')
     ap.add_argument('--upscale', default='3840x2160')
     ap.add_argument('--fps', type=int, default=30)
-    ap.add_argument('--samples', type=int, default=16)
+    ap.add_argument('--samples', type=int, default=12)
+    ap.add_argument('--step', type=int, default=1, help='rendera var n:e bildruta, mellanbilder tonas in')
     ap.add_argument('--seed', type=int, default=5)
     ap.add_argument('--sim', type=int, default=540)
     ap.add_argument('--seg', type=int, default=600, help='bildrutor per del')
@@ -101,18 +102,25 @@ def main():
             continue
         enc = subprocess.Popen(
             ['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}',
-             '-r', str(fps), '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-crf', '14',
+             '-r', f'{fps}/{a.step}', '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-crf', '14',
              '-pix_fmt', 'yuv420p', vid], stdin=subprocess.PIPE)
         for f in range(f0, f1):
+            ta = time.time()
             sim.step(f, pours)
+            if f % a.step:
+                continue
+            tb = time.time()
             pb.update(S, sim, stria)
+            tc = time.time()
             bpy.ops.render.render(write_still=True)
+            td = time.time()
             enc.stdin.write(cv2.imread(png, cv2.IMREAD_COLOR).tobytes())
             rendered += 1
             if rendered % 30 == 0:
                 per = (time.time() - t0) / rendered
-                left = (n_frames - f - 1) * per / 3600
-                print(f'  bildruta {f + 1}/{n_frames}  {per:.1f} s/bild  ca {left:.1f} h kvar',
+                left = (n_frames - f - 1) / a.step * per / 3600
+                print(f'  bildruta {f + 1}/{n_frames}  {per:.1f} s/bild  ca {left:.1f} h kvar'
+                      f'  (sim {tb - ta:.2f}, upp {tc - tb:.2f}, render {td - tc:.2f})',
                       file=sys.stderr, flush=True)
         enc.stdin.close()
         enc.wait()
@@ -126,9 +134,12 @@ def main():
         for k in range(len(segs)):
             fh.write(f"file 'del{k:03d}.mp4'\n")
     flt = []
+    if a.step > 1:
+        flt.append(f'framerate=fps={fps}')
     if a.upscale:
         UW, UH = (int(v) for v in a.upscale.lower().split('x'))
-        flt = ['-vf', f'scale={UW}:{UH}:flags=lanczos']
+        flt.append(f'scale={UW}:{UH}:flags=lanczos')
+    flt = ['-vf', ','.join(flt)] if flt else []
     cmd = ['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-i', a.audio,
            '-map', '0:v', '-map', '1:a', *flt, '-c:v', 'libx264', '-preset', 'medium', '-crf', str(a.crf),
            '-pix_fmt', 'yuv420p', *(['-maxrate', a.maxrate, '-bufsize', a.maxrate] if a.maxrate else []),
