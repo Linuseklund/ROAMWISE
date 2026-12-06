@@ -2,9 +2,9 @@
 """
 Färg som rinner ner över skärmen i takt till musiken – 16:9-film lika lång som låten.
 
-  python3 paint.py låt.mp3 film.mp4
-  python3 paint.py låt.mp3 prov.mp4 --start 60 --seconds 15
-  python3 paint.py låt.mp3 film.mp4 --size 3840x2160 --maxrate 7M
+  python3 drips.py låt.mp3 film.mp4
+  python3 drips.py låt.mp3 prov.mp4 --start 60 --seconds 15
+  python3 drips.py låt.mp3 film.mp4 --size 3840x2160 --maxrate 7M
 
 Varje anslag i musiken släpper en droppe blank färg uppe på skärmen. Färgen beror på
 frekvensbandet (röd sub-bas, orange bas, gul låga mellan, turkos höga mellan, blålila
