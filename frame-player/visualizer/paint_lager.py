@@ -2,9 +2,9 @@
 """
 Tjock färg som rinner ner över hela skärmen i takt till musiken – 16:9-film lika lång som låten.
 
-  python3 paint.py låt.mp3 film.mp4
-  python3 paint.py låt.mp3 prov.mp4 --start 60 --seconds 30
-  python3 paint.py låt.mp3 film.mp4 --size 3840x2160 --maxrate 7M
+  python3 paint_lager.py låt.mp3 film.mp4
+  python3 paint_lager.py låt.mp3 prov.mp4 --start 60 --seconds 30
+  python3 paint_lager.py låt.mp3 film.mp4 --size 3840x2160 --maxrate 7M
 
 Lager på lager av tjock, blank färg väller in från överkanten och rinner ner över hela
 bilden. Varje nytt lager startar på ett kraftigt anslag och får färg efter det
