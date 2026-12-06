@@ -131,6 +131,7 @@ class Sim:
                 add = (p['rate'] * ramp * (0.6 + 0.8 * bass) * dtf / 0.035) * vert * p['prof'][None, :]
                 add *= np.clip((H_CAP - self.h) / H_CAP, 0, 1)
                 cover = add / (add + 0.14)      # blandas delvis med färgen som redan finns
+                cover = np.maximum(cover, np.exp(-self.h / 0.04))   # på bar vägg: ren kulör, ingen inblandning
                 for c in range(3):
                     self.C[c] += (p['col'][c] - self.C[c]) * cover
                 self.h += add
