@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face Capture → TouchDesigner → Higgsfield</title>
+<style>
+  :root {
+    --bg: #0e0f12; --panel: #17191e; --line: #2a2d35; --text: #e8e9ec;
+    --muted: #8b8f99; --accent: #5be3b0; --rec: #ff4d5e; --warn: #ffc857;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 20px; border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .status { margin-left: auto; color: var(--muted); font-size: 13px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
+  .dot.on { background: var(--accent); }
+  .dot.rec { background: var(--rec); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  main {
+    display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px;
+    padding: 16px 20px; max-width: 1500px; margin: 0 auto;
+  }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .stage {
+    position: relative; background: #000; border-radius: 10px; overflow: hidden;
+    aspect-ratio: 16 / 9; border: 1px solid var(--line);
+  }
+  .stage video, .stage canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  }
+  .stage.mirror video, .stage.mirror canvas { transform: scaleX(-1); }
+  .stage .placeholder {
+    position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted);
+  }
+  .stage .timer {
+    position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,.6);
+    padding: 4px 10px; border-radius: 6px; font-variant-numeric: tabular-nums; display: none;
+  }
+  .stage .timer.show { display: block; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px; margin-bottom: 16px;
+  }
+  .panel h2 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); margin: 0 0 10px; font-weight: 600;
+  }
+  .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+  .row label { color: var(--muted); min-width: 90px; }
+  button {
+    background: #262a33; color: var(--text); border: 1px solid var(--line);
+    padding: 8px 12px; border-radius: 7px; cursor: pointer; font: inherit;
+  }
+  button:hover:not(:disabled) { border-color: #4a4f5c; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--accent); color: #062b1d; border-color: transparent; font-weight: 600; }
+  button.rec { background: var(--rec); color: #fff; border-color: transparent; font-weight: 600; }
+  input[type=text], select {
+    background: #0f1115; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 8px; font: inherit; flex: 1; min-width: 0;
+  }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+  .val { font-variant-numeric: tabular-nums; color: var(--muted); width: 40px; text-align: right; }
+  .head { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .head div { background: #0f1115; border-radius: 6px; padding: 6px 8px; }
+  .head span { display: block; color: var(--muted); font-size: 11px; }
+  .head b { font-variant-numeric: tabular-nums; font-weight: 500; }
+  .bars { max-height: 360px; overflow-y: auto; padding-right: 4px; }
+  .bar { display: grid; grid-template-columns: 130px 1fr 38px; gap: 8px; align-items: center; font-size: 12px; margin-bottom: 3px; }
+  .bar .name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar .track { height: 6px; background: #0f1115; border-radius: 3px; overflow: hidden; }
+  .bar .fill { height: 100%; background: var(--accent); width: 0; }
+  .bar .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .takes { list-style: none; margin: 0; padding: 0; }
+  .takes li { border-top: 1px solid var(--line); padding: 10px 0; }
+  .takes li:first-child { border-top: 0; }
+  .takes .meta { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  .takes a { color: var(--accent); margin-right: 12px; font-size: 13px; }
+  .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .msg { color: var(--warn); font-size: 13px; margin-top: 8px; min-height: 1em; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Face Capture</h1>
+  <span class="status"><span id="dotTrack" class="dot"></span><span id="txtTrack">Ingen kamera</span></span>
+  <span class="status" style="margin-left:16px"><span id="dotLink" class="dot"></span><span id="txtLink">TouchDesigner: frånkopplad</span></span>
+</header>
+
+<main>
+  <section>
+    <div id="stage" class="stage mirror">
+      <div class="placeholder" id="placeholder">Klicka på ”Starta kamera”</div>
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="timer" id="timer">● 00:00.0</div>
+    </div>
+    <div class="msg" id="msg"></div>
+
+    <div class="panel" style="margin-top:12px">
+      <h2>Tagningar</h2>
+      <ul class="takes" id="takes"><li class="meta">Inga tagningar ännu. Varje tagning ger en ren video (till Higgsfield) och en CSV/JSON med rörelsedata (till TouchDesigner).</li></ul>
+    </div>
+  </section>
+
+  <aside>
+    <div class="panel">
+      <h2>Kamera</h2>
+      <div class="row">
+        <select id="camSelect"><option>Standardkamera</option></select>
+      </div>
+      <div class="row">
+        <select id="resSelect">
+          <option value="1280x720">1280×720</option>
+          <option value="1920x1080" selected>1920×1080</option>
+          <option value="1080x1920">1080×1920 (stående)</option>
+        </select>
+      </div>
+      <div class="row">
+        <button class="primary" id="btnStart">Starta kamera</button>
+        <button id="btnNeutral" disabled title="Håll ett neutralt ansikte och klicka">Kalibrera neutral</button>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="chkMirror" checked> Spegelvänd vy</label>
+        <label><input type="checkbox" id="chkMesh" checked> Visa mesh</label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Inspelning</h2>
+      <div class="row">
+        <button class="rec" id="btnRec" disabled>● Spela in</button>
+        <select id="fpsSelect" title="Bildfrekvens för exporterad data">
+          <option value="24">Data 24 fps</option>
+          <option value="30" selected>Data 30 fps</option>
+          <option value="60">Data 60 fps</option>
+        </select>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="chkCountdown" checked> 3 s nedräkning</label>
+        <label><input type="checkbox" id="chkAudio"> Spela in ljud</label>
+      </div>
+      <p class="hint">Videon spelas in ospeglad och utan överlägg, så den kan användas direkt som referensvideo i Higgsfield Motion Control.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Live till TouchDesigner</h2>
+      <div class="row">
+        <input type="text" id="wsUrl" spellcheck="false">
+      </div>
+      <div class="row">
+        <button id="btnLink">Anslut</button>
+        <label style="min-width:0">Utjämning</label>
+        <input type="range" id="smooth" min="0" max="0.95" step="0.05" value="0.4">
+        <span class="val" id="smoothVal">0.40</span>
+      </div>
+      <p class="hint">Via bryggan (<code>node server.mjs</code>) skickas värdena som OSC till port 7000, alltså OSC In CHOP. Du kan också ansluta direkt till en Web Server DAT, se README.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Huvud</h2>
+      <div class="head">
+        <div><span>Yaw</span><b id="hYaw">–</b></div>
+        <div><span>Pitch</span><b id="hPitch">–</b></div>
+        <div><span>Roll</span><b id="hRoll">–</b></div>
+        <div><span>X</span><b id="hX">–</b></div>
+        <div><span>Y</span><b id="hY">–</b></div>
+        <div><span>Z</span><b id="hZ">–</b></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Mimik (blendshapes)</h2>
+      <div class="bars" id="bars"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+  // Om MediaPipe inte kan laddas (ingen internetanslutning, blockerad CDN) syns det här.
+  setTimeout(() => {
+    if (!window.__fcReady) document.getElementById("msg").textContent =
+      "Kunde inte ladda MediaPipe från cdn.jsdelivr.net. Kontrollera internetanslutningen och ladda om sidan.";
+  }, 8000);
+</script>
+<script type="module">
+import { FaceLandmarker, FilesetResolver, DrawingUtils }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const $ = (id) => document.getElementById(id);
+const video = $("video"), canvas = $("overlay"), ctx = canvas.getContext("2d");
+const HEAD_KEYS = ["head_yaw", "head_pitch", "head_roll", "head_tx", "head_ty", "head_tz"];
+
+let landmarker = null, stream = null, drawer = null;
+let lastVideoTime = -1;
+let blendNames = [];                 // MediaPipe-ordning, utan "_neutral"
+let channelNames = [];               // HEAD_KEYS + blendNames
+let smoothed = null;                 // Float32Array, samma ordning som channelNames
+let neutral = null;                  // kalibrerad baslinje
+let faceFound = false;
+let ws = null, wsWanted = false;
+let recorder = null, recData = null, recStart = 0, recChunks = [];
+let takeCount = 0;
+
+// ---------- UI-init ----------
+const defaultWs = location.protocol.startsWith("http")
+  ? `ws://${location.host}/ws` : "ws://localhost:8787/ws";
+$("wsUrl").value = localStorage.getItem("fc.wsUrl") || defaultWs;
+$("smooth").oninput = () => $("smoothVal").textContent = (+$("smooth").value).toFixed(2);
+$("chkMirror").onchange = () => $("stage").classList.toggle("mirror", $("chkMirror").checked);
+const msg = (t) => $("msg").textContent = t || "";
+
+async function listCameras() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+    if (!devs.length) return;
+    const sel = $("camSelect"), cur = sel.value;
+    sel.innerHTML = devs.map((d, i) =>
+      `<option value="${d.deviceId}">${d.label || "Kamera " + (i + 1)}</option>`).join("");
+    if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+  } catch {}
+}
+listCameras();
+window.__fcReady = true;
+
+// ---------- MediaPipe ----------
+async function loadModel() {
+  if (landmarker) return;
+  msg("Laddar ansiktsmodellen …");
+  const files = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  const opts = (delegate) => ({
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+      delegate,
+    },
+    runningMode: "VIDEO",
+    numFaces: 1,
+    outputFaceBlendshapes: true,
+    outputFacialTransformationMatrixes: true,
+  });
+  try { landmarker = await FaceLandmarker.createFromOptions(files, opts("GPU")); }
+  catch { landmarker = await FaceLandmarker.createFromOptions(files, opts("CPU")); }
+  drawer = new DrawingUtils(ctx);
+  msg("");
+}
+
+// ---------- Kamera ----------
+$("btnStart").onclick = async () => {
+  if (stream) { stopCamera(); return; }
+  try {
+    await loadModel();
+    const [w, h] = $("resSelect").value.split("x").map(Number);
+    const camId = $("camSelect").value;
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 },
+        ...(camId && camId !== "Standardkamera" ? { deviceId: { exact: camId } } : {}),
+      },
+      audio: false,
+    });
+    video.srcObject = stream;
+    await video.play();
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    $("placeholder").style.display = "none";
+    $("btnStart").textContent = "Stoppa kamera";
+    $("btnStart").classList.remove("primary");
+    $("btnRec").disabled = false; $("btnNeutral").disabled = false;
+    listCameras();
+    requestAnimationFrame(loop);
+  } catch (e) {
+    msg("Kunde inte starta kameran: " + e.message);
+    stopCamera();
+  }
+};
+
+function stopCamera() {
+  if (recorder) stopRecording();
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null; video.srcObject = null;
+  $("placeholder").style.display = "";
+  $("btnStart").textContent = "Starta kamera";
+  $("btnStart").classList.add("primary");
+  $("btnRec").disabled = true; $("btnNeutral").disabled = true;
+  setTrack(false, "Ingen kamera");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+function setTrack(on, text) {
+  $("dotTrack").className = "dot" + (recorder ? " rec" : on ? " on" : "");
+  $("txtTrack").textContent = text;
+}
+
+// ---------- Huvudpose ur transformationsmatrisen ----------
+function headPose(m) {
+  // m är kolumnordnad 4×4
+  const r00 = m[0], r10 = m[1], r20 = m[2];
+  const r21 = m[6], r22 = m[10];
+  const deg = 180 / Math.PI;
+  return [
+    Math.atan2(-r20, Math.hypot(r21, r22)) * deg, // yaw
+    Math.atan2(r21, r22) * deg,                   // pitch
+    Math.atan2(r10, r00) * deg,                   // roll
+    m[12], m[13], m[14],                          // translation (cm)
+  ];
+}
+
+// ---------- Huvudloop ----------
+function loop() {
+  if (!stream) return;
+  requestAnimationFrame(loop);
+  if (video.currentTime === lastVideoTime || video.readyState < 2) return;
+  lastVideoTime = video.currentTime;
+
+  const now = performance.now();
+  const res = landmarker.detectForVideo(video, now);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const cats = res.faceBlendshapes?.[0]?.categories;
+  const mat = res.facialTransformationMatrixes?.[0]?.data;
+  faceFound = !!(cats && mat);
+  setTrack(faceFound, faceFound ? "Ansikte spåras" : "Inget ansikte i bild");
+  if (!faceFound) {
+    // Håll senaste värdena så att datan ligger i fas med videon
+    if (smoothed) {
+      smoothed[smoothed.length - 1] = 0;
+      sendLive(smoothed);
+      if (recData) recData.push([now - recStart, ...smoothed]);
+    }
+    return;
+  }
+
+  if ($("chkMesh").checked && res.faceLandmarks?.[0]) {
+    const lm = res.faceLandmarks[0];
+    drawer.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_TESSELATION, { color: "#ffffff22", lineWidth: 1 });
+    drawer.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE, { color: "#5be3b0", lineWidth: 1.5 });
+    drawer.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_LEFT_EYE, { color: "#5be3b0", lineWidth: 1.5 });
+    drawer.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_LIPS, { color: "#5be3b0", lineWidth: 1.5 });
+    drawer.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL, { color: "#5be3b066", lineWidth: 1 });
+  }
+
+  if (!blendNames.length) {
+    blendNames = cats.map(c => c.categoryName).filter(n => n !== "_neutral");
+    channelNames = [...HEAD_KEYS, ...blendNames, "face_found"];
+    buildBars();
+  }
+
+  // Råvärden i kanalordning
+  const raw = new Float32Array(channelNames.length);
+  raw.set(headPose(mat), 0);
+  let j = HEAD_KEYS.length;
+  for (const c of cats) if (c.categoryName !== "_neutral") raw[j++] = c.score;
+  const last = raw.length - 1; // face_found
+
+  // Neutral-kalibrering
+  if (neutral) {
+    for (let i = 0; i < HEAD_KEYS.length; i++) raw[i] -= neutral[i];
+    for (let i = HEAD_KEYS.length; i < last; i++) {
+      const n = Math.min(neutral[i], 0.95);
+      raw[i] = Math.max(0, (raw[i] - n) / (1 - n));
+    }
+  }
+
+  // Utjämning (exponentiell)
+  const s = +$("smooth").value;
+  if (!smoothed) smoothed = raw.slice();
+  else for (let i = 0; i < last; i++) smoothed[i] += (raw[i] - smoothed[i]) * (1 - s);
+  smoothed[last] = 1;
+
+  sendLive(smoothed);
+  if (recData) recData.push([now - recStart, ...smoothed]);
+  updateReadout(now);
+}
+
+// ---------- Neutral ----------
+$("btnNeutral").onclick = () => {
+  if (!smoothed) return msg("Inget ansikte att kalibrera mot än.");
+  // Kalibrera mot okalibrerade värden: lägg tillbaka tidigare baslinje
+  const base = smoothed.slice();
+  if (neutral) {
+    for (let i = 0; i < HEAD_KEYS.length; i++) base[i] += neutral[i];
+    for (let i = HEAD_KEYS.length; i < base.length - 1; i++) {
+      const n = Math.min(neutral[i], 0.95);
+      base[i] = base[i] * (1 - n) + n;
+    }
+  }
+  neutral = base; smoothed = null;
+  msg("Neutral pose kalibrerad.");
+  setTimeout(() => msg(""), 2000);
+};
+
+// ---------- Visning ----------
+function buildBars() {
+  $("bars").innerHTML = blendNames.map((n, i) =>
+    `<div class="bar"><span class="name" title="${n}">${n}</span><div class="track"><div class="fill" id="bf${i}"></div></div><span class="num" id="bn${i}">0</span></div>`
+  ).join("");
+}
+let lastUi = 0;
+function updateReadout(now) {
+  if (now - lastUi < 66) return;
+  lastUi = now;
+  const f = (v, d = 1) => v.toFixed(d);
+  $("hYaw").textContent = f(smoothed[0]) + "°";
+  $("hPitch").textContent = f(smoothed[1]) + "°";
+  $("hRoll").textContent = f(smoothed[2]) + "°";
+  $("hX").textContent = f(smoothed[3]);
+  $("hY").textContent = f(smoothed[4]);
+  $("hZ").textContent = f(smoothed[5]);
+  for (let i = 0; i < blendNames.length; i++) {
+    const v = smoothed[HEAD_KEYS.length + i];
+    $("bf" + i).style.width = (v * 100).toFixed(1) + "%";
+    $("bn" + i).textContent = v.toFixed(2);
+  }
+  if (recData) {
+    const t = (now - recStart) / 1000;
+    $("timer").textContent = `● ${String(Math.floor(t / 60)).padStart(2, "0")}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+  }
+}
+
+// ---------- Live-länk (WebSocket) ----------
+$("btnLink").onclick = () => {
+  if (wsWanted) { wsWanted = false; ws?.close(); return; }
+  localStorage.setItem("fc.wsUrl", $("wsUrl").value.trim());
+  wsWanted = true; connectWs();
+};
+function connectWs() {
+  if (!wsWanted) return;
+  setLink("connecting");
+  try { ws = new WebSocket($("wsUrl").value.trim()); }
+  catch (e) { msg("Ogiltig adress: " + e.message); wsWanted = false; return setLink("off"); }
+  ws.onopen = () => {
+    setLink("on");
+    ws.send(JSON.stringify({ type: "hello", channels: channelNames }));
+  };
+  ws.onclose = () => {
+    ws = null;
+    if (wsWanted) { setLink("retry"); setTimeout(connectWs, 1500); }
+    else setLink("off");
+  };
+  ws.onerror = () => {};
+}
+function setLink(state) {
+  $("dotLink").className = "dot" + (state === "on" ? " on" : "");
+  $("txtLink").textContent = {
+    on: "TouchDesigner: ansluten", off: "TouchDesigner: frånkopplad",
+    connecting: "TouchDesigner: ansluter …", retry: "TouchDesigner: försöker igen …",
+  }[state];
+  $("btnLink").textContent = state === "off" ? "Anslut" : "Koppla från";
+}
+function sendLive(vals) {
+  if (!ws || ws.readyState !== 1 || ws.bufferedAmount > 1 << 16) return;
+  const ch = {};
+  for (let i = 0; i < channelNames.length; i++) ch[channelNames[i]] = +vals[i].toFixed(4);
+  ws.send(JSON.stringify({ type: "frame", t: +(performance.now() / 1000).toFixed(3), ch }));
+}
+
+// ---------- Inspelning ----------
+$("btnRec").onclick = async () => {
+  if (recorder) return stopRecording();
+  if ($("chkCountdown").checked) {
+    $("btnRec").disabled = true;
+    for (let n = 3; n > 0; n--) {
+      $("timer").textContent = `Börjar om ${n} …`;
+      $("timer").classList.add("show");
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    $("btnRec").disabled = false;
+  }
+  startRecording();
+};
+
+function pickMime() {
+  const c = ["video/mp4;codecs=avc1.640028", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
+  return c.find(t => MediaRecorder.isTypeSupported(t)) || "";
+}
+
+async function startRecording() {
+  let recStream = new MediaStream(stream.getVideoTracks());
+  if ($("chkAudio").checked) {
+    try {
+      const a = await navigator.mediaDevices.getUserMedia({ audio: true });
+      a.getAudioTracks().forEach(t => recStream.addTrack(t));
+    } catch { msg("Mikrofonen kunde inte startas, spelar in utan ljud."); }
+  }
+  const mimeType = pickMime();
+  recorder = new MediaRecorder(recStream, { mimeType, videoBitsPerSecond: 16_000_000 });
+  recChunks = [];
+  recorder.ondataavailable = (e) => e.data.size && recChunks.push(e.data);
+  recorder.onstop = () => {
+    recStream.getAudioTracks().forEach(t => t.stop());
+    finishTake(new Blob(recChunks, { type: recorder.mimeType || mimeType }));
+  };
+  recData = [];
+  recStart = performance.now();
+  recorder.start(250);
+  $("btnRec").textContent = "■ Stoppa";
+  $("dotTrack").classList.add("rec");
+  $("timer").classList.add("show");
+}
+
+function stopRecording() {
+  if (!recorder) return;
+  recorder.stop();
+  $("btnRec").textContent = "● Spela in";
+  $("timer").classList.remove("show");
+}
+
+function resample(samples, fps) {
+  // Fast bildfrekvens med linjär interpolering, så att data ligger i fas med videon
+  if (!samples.length) return [];
+  const dur = samples[samples.length - 1][0];
+  const frames = Math.floor(dur / 1000 * fps) + 1;
+  const out = [];
+  let k = 0;
+  for (let f = 0; f < frames; f++) {
+    const t = f * 1000 / fps;
+    while (k < samples.length - 2 && samples[k + 1][0] < t) k++;
+    const a = samples[k], b = samples[Math.min(k + 1, samples.length - 1)];
+    const u = b[0] > a[0] ? Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0]))) : 0;
+    const row = [f, +(t / 1000).toFixed(4)];
+    for (let i = 1; i < a.length; i++) row.push(+(a[i] + (b[i] - a[i]) * u).toFixed(5));
+    out.push(row);
+  }
+  return out;
+}
+
+function finishTake(videoBlob) {
+  const samples = recData; recData = null; recorder = null;
+  $("dotTrack").classList.remove("rec");
+  const fps = +$("fpsSelect").value;
+  const rows = resample(samples, fps);
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const name = `face_take${String(++takeCount).padStart(2, "0")}_${stamp}`;
+  const ext = videoBlob.type.includes("mp4") ? "mp4" : "webm";
+
+  const header = ["frame", "time", ...channelNames];
+  const csv = [header.join(","), ...rows.map(r => r.join(","))].join("\n");
+  const json = JSON.stringify({
+    fps, frames: rows.length, duration: rows.length / fps,
+    channels: channelNames,
+    units: { head_yaw: "deg", head_pitch: "deg", head_roll: "deg", head_tx: "cm", head_ty: "cm", head_tz: "cm", blendshapes: "0..1" },
+    neutralCalibrated: !!neutral,
+    data: rows.map(r => r.slice(2)),
+  });
+
+  const link = (blob, file, label) =>
+    `<a href="${URL.createObjectURL(blob)}" download="${file}">${label}</a>`;
+  const li = document.createElement("li");
+  li.innerHTML = `
+    <div class="meta"><b style="color:var(--text)">${name}</b><br>
+      ${(rows.length / fps).toFixed(1)} s · ${rows.length} bildrutor @ ${fps} fps · ${(videoBlob.size / 1e6).toFixed(1)} MB ${ext.toUpperCase()}</div>
+    ${link(videoBlob, `${name}.${ext}`, "⬇ Video")}
+    ${link(new Blob([csv], { type: "text/csv" }), `${name}.csv`, "⬇ CSV")}
+    ${link(new Blob([json], { type: "application/json" }), `${name}.json`, "⬇ JSON")}`;
+  const list = $("takes");
+  if (list.querySelector("li.meta")) list.innerHTML = "";
+  list.prepend(li);
+  if (ext === "webm") msg("Webbläsaren spelade in WebM. Om Higgsfield inte tar emot filen, konvertera den till MP4 (se README).");
+}
+</script>
+</body>
+</html>
