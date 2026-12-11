@@ -1,5 +1,9 @@
 import { reservePlaces } from '../../midtown-backup';
+import { allow, buckets, crossSite, forbidden, tooMany } from '../../rate-limit';
+// Addresses rarely move: let Cloudflare reuse an identical upstream lookup for a day.
+const edgeCache={cacheTtl:86400,cacheEverything:true};
 export async function GET(request:Request) {
+  if(crossSite(request))return forbidden();if(!await allow(request,buckets.geo))return tooMany(buckets.geo);
   const p=new URL(request.url).searchParams;
   const q=(p.get('q')||'').trim().slice(0,240);
   const lat=Number(p.get('lat')),lon=Number(p.get('lon'));
@@ -12,13 +16,13 @@ export async function GET(request:Request) {
   if(!reverse&&nyc&&normalized==='williamsburg')return Response.json([{lat:'40.7178',lon:'-73.958',display_name:'Williamsburg · Bedford Avenue',warning:'Williamsburg är ett område. Startpunkten är ungefärlig vid Bedford Avenue; välj din adress för en exakt start.'}]);
   const params=reverse?new URLSearchParams({format:'jsonv2',lat:String(lat),lon:String(lon)}):new URLSearchParams({format:'json',limit:'1',q});
   try {
-    const r=await fetch('https://nominatim.openstreetmap.org/'+(reverse?'reverse':'search')+'?'+params,{headers:{'User-Agent':'Roamwise/1.0 (https://roamwise-guide.eklund-linus.chatgpt.site)','Accept-Language':'sv'},signal:AbortSignal.timeout(7000)});
+    const r=await fetch('https://nominatim.openstreetmap.org/'+(reverse?'reverse':'search')+'?'+params,{headers:{'User-Agent':'Roamwise/1.0 (https://roamwise-guide.eklund-linus.chatgpt.site)','Accept-Language':'sv'},signal:AbortSignal.timeout(7000),cf:edgeCache} as RequestInit);
     if(!r.ok)throw new Error('Unavailable');
     const result=await r.json();if(!reverse&&(!Array.isArray(result)||!result.length))throw new Error('No match');
     return Response.json(result,{headers:{'Cache-Control':'public, max-age=600'}});
   }catch{
     if(!reverse)try{
-      const r=await fetch('https://photon.komoot.io/api/?'+new URLSearchParams({q,limit:'1'}),{signal:AbortSignal.timeout(5000)});
+      const r=await fetch('https://photon.komoot.io/api/?'+new URLSearchParams({q,limit:'1'}),{signal:AbortSignal.timeout(5000),cf:edgeCache} as RequestInit);
       if(!r.ok)throw new Error('Unavailable');
       const data=await r.json();
       const items=(data.features||[]).filter((f:any)=>f.geometry?.type==='Point'&&Number.isFinite(f.geometry.coordinates[0])&&Number.isFinite(f.geometry.coordinates[1])).map((f:any)=>({lat:String(f.geometry.coordinates[1]),lon:String(f.geometry.coordinates[0]),display_name:[f.properties.name,f.properties.street,f.properties.city,f.properties.country].filter(Boolean).join(', ')}));

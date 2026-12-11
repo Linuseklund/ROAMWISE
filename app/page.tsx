@@ -11,6 +11,7 @@ import { defaultMeals, mealsWithinTrip, withMeals, type MealTimes } from "./meal
 import { useWalkingPaths } from "./use-walking-paths";
 import { legKey, type WalkingLegs } from "./walking";
 import { useTripSave } from "./use-trip-save";
+import { limiter } from "./concurrency";
 import { localClock, minuteOnTrip } from "./trip-time";
 import { categoryDefinitions, isNewYork, matchesCategory, type CategoryDefinition, type CatalogPlace } from "./catalog";
 import { findCity, nearestCity, popularCities, worldCities } from "./world-cities";
@@ -65,8 +66,14 @@ const mapPickerDocument = (center: {lat:number;lon:number} | null, target: "star
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>html,body,#map{height:100%;margin:0}body{font-family:Arial,sans-serif}.leaflet-tile{filter:grayscale(.75)}.hint{position:fixed;z-index:1000;left:50%;top:14px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 28px);padding:11px 15px;border-radius:999px;background:#171713;color:#fff;font:800 11px Arial;box-shadow:0 8px 25px #0004}.pin{width:22px;height:22px;border-radius:50% 50% 50% 0;background:#ff5a36;border:3px solid #fff;transform:rotate(-45deg);box-shadow:0 2px 9px #0005}.leaflet-control-attribution{font-size:10px}.leaflet-control-zoom a{width:44px!important;height:44px!important;line-height:44px!important}.leaflet-popup-content{font-size:14px}</style></head><body><div class="hint">Tryck på kartan för att välja ${label}</div><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>const map=L.map('map').setView([${point.lat},${point.lon}],${zoom});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);let marker=${center ? `L.marker([${point.lat},${point.lon}]).addTo(map)` : "null"};map.on('click',e=>{if(marker)marker.setLatLng(e.latlng);else marker=L.marker(e.latlng).addTo(map);window.parent.postMessage({type:'roamwise-map-pick',lat:e.latlng.lat,lon:e.latlng.lng},'*')});</script></body></html>`;
 };
 
+// Geocoding goes one request per second (Nominatim's usage policy); place searches at most three at a time.
+const geoQueue = limiter(1, 1000), catalogQueue = limiter(3);
 const fetchJson = async (url: string, init: RequestInit = {}) => {
   if(url.startsWith('https://nominatim.openstreetmap.org/')) { const original=new URL(url);url='/api/geo?'+original.searchParams; }
+  const queue=url.startsWith('/api/geo')?geoQueue:url.startsWith('/api/catalog')?catalogQueue:null;
+  return queue?queue(()=>requestJson(url,init)):requestJson(url,init);
+};
+const requestJson = async (url: string, init: RequestInit) => {
   try {
     const response=await fetch(url,{...init,signal:AbortSignal.timeout(url.includes("purpose=route")?26000:50000)});const data=await response.json();
     if(!response.ok)throw new Error(data.error||'Platstjänsten svarar inte just nu. Försök igen.');

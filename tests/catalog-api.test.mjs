@@ -50,3 +50,8 @@ test('nearby food ranks the complete matching coordinate set before fetching det
   assert.match(queries[0].get('$where'),/latitude between/);assert.match(queries[1].get('$where'),/camis in/);
  }finally{globalThis.fetch=realFetch;}
 });
+
+test('other websites cannot use the place search through a visitor\'s browser',async()=>{
+ const r=await worker.fetch(new Request('http://localhost/api/catalog?category=Museum',{headers:{'sec-fetch-site':'cross-site'}}),env,ctx);
+ assert.equal(r.status,403);
+});

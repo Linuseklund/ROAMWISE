@@ -1,4 +1,5 @@
 import { backupResults } from '../../midtown-backup';
+import { allow, buckets, crossSite, forbidden, tooMany } from '../../rate-limit';
 import { proximity, validPoint } from '../../proximity';
 import type { Point } from '../../planner';
 import { boroughs, categoryDefinitions, foodTerms, isNewYork, optionQueries, matchesSelector, selectorTags, type CatalogPlace } from '../../catalog';
@@ -16,10 +17,12 @@ async function readJSON(url: string, timeoutMs = 45000) {
   while (true) { const { value, done } = await reader.read(); if (done) break; bytes += value.byteLength; if (bytes > 8_000_000) { await reader.cancel(); throw new Error('Sökningen är för stor. Välj en stadsdel eller en mer detaljerad kategori.'); } chunks.push(value); }
   const text = new TextDecoder(); return JSON.parse(chunks.map(c => text.decode(c, { stream:true })).join('') + text.decode());
 }
+/** Search centres rounded to ~100 m so nearby visitors share Cloudflare's cache of the upstream answer. Ranking still uses the exact point. */
+const coarse = (n: number) => n.toFixed(3);
 const PHOTON_TYPES: Record<string,string> = { N:'node', W:'way', R:'relation' };
 /** Nearby named places from Photon, used when every Overpass server fails or returns nothing. */
 async function photonNearby(center: Point, radiusKm: number, selectors: string[], category: string, label: string, city: string, timeoutMs: number): Promise<CatalogPlace[]> {
-  const params = new URLSearchParams({ lat:String(center.lat), lon:String(center.lon), radius:String(Math.min(radiusKm,10)), limit:'50', lang:'en' });
+  const params = new URLSearchParams({ lat:coarse(center.lat), lon:coarse(center.lon), radius:String(Math.min(radiusKm,10)), limit:'50', lang:'en' });
   for (const tag of selectorTags(selectors).slice(0,12)) params.append('osm_tag', tag);
   const data = await readJSON(`https://photon.komoot.io/reverse?${params}`, timeoutMs);
   const seen = new Set<string>();
@@ -32,6 +35,7 @@ async function photonNearby(center: Point, radiusKm: number, selectors: string[]
   });
 }
 export async function GET(request: Request) {
+  if(crossSite(request))return forbidden();if(!await allow(request,buckets.catalog))return tooMany(buckets.catalog);
   try {
     const params = new URL(request.url).searchParams;
     if(params.get('reserve')==='1'){const backup=backupResults(request);return backup?Response.json(backup,{headers:{'Cache-Control':'no-store'}}):Response.json({error:'Inget reservutbud matchar dessa val.'},{status:503});}
@@ -107,7 +111,7 @@ export async function GET(request: Request) {
     const g = geo[0];
     const area = g.osm_type === 'relation' ? 3600000000+Number(g.osm_id) : g.osm_type === 'way' ? 2400000000+Number(g.osm_id) : null;
     const [south,north,west,east] = g.boundingbox;
-    const scope = radius&&origin ? `(around:${radius*1000},${origin.lat},${origin.lon})` : area ? '(area.search)' : `(${south},${west},${north},${east})`;
+    const scope = radius&&origin ? `(around:${radius*1000},${coarse(origin.lat)},${coarse(origin.lon)})` : area ? '(area.search)' : `(${south},${west},${north},${east})`;
     const query = `[out:json][timeout:${routeSearch?5:10}];${area ? `area(${area})->.search;` : ''}(${optionQueries(category,selected).map(f=>`nwr${f}["name"]${scope};`).join('')});out center tags${routeSearch?' 120':''};`;
     let data:any, overpassError:unknown;
     const endpoints=['https://overpass.private.coffee/api/interpreter','https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
@@ -128,6 +132,7 @@ export async function GET(request: Request) {
       const found=await photonNearby(center,radius||5,optionQueries(category,selected),category,definition.label,city,routeSearch?5000:6000);
       const filtered=q?found.filter(p=>`${p.name} ${p.area} ${p.address}`.toLowerCase().includes(q.toLowerCase())):found;
       if(!filtered.length)throw overpassError||new Error('Inga platser hittades i närheten.');
+      console.warn(JSON.stringify({event:'catalog_fallback',source:'photon',category,reason:overpassError instanceof Error?overpassError.message:'no results'}));
       if(origin)filtered.sort(rank);else filtered.sort((a,b)=>a.name.localeCompare(b.name,'en'));
       return Response.json({items:filtered,total:filtered.length,nextCursor:null,warning:'Den fullständiga kartsökningen svarade inte. Visar närliggande platser från Photon; underkategorier och öppettider kan saknas.',source:'Photon · © OpenStreetMap contributors',sourceUrl:'https://photon.komoot.io',note:'Ett urval av närliggande namngivna platser. Kontrollera öppettider och utbud hos verksamheten.'},{headers:{'Cache-Control':'public, max-age=300'}});
     };
@@ -147,5 +152,5 @@ export async function GET(request: Request) {
     items.sort(sort==='name'?(a,b)=>a.name.localeCompare(b.name,'en')||a.id.localeCompare(b.id):rank);
     const offset = /^\d+$/.test(cursor) ? Math.min(Number(cursor),items.length) : 0;
     return Response.json({ items:items.slice(offset,offset+PAGE), warning:data.remark?'Sökningen avbröts. Visar de platser som hann hämtas.':undefined, total:items.length, nextCursor:offset+PAGE<items.length?String(offset+PAGE):null,source:'© OpenStreetMap contributors',sourceUrl:'https://www.openstreetmap.org/copyright',note:routeSearch?'Ett urval av närliggande platser från OpenStreetMap. Öppettider behöver kontrolleras.':'Alla namngivna kartposter som matchar sökningen, uppdelade i sidor. Kartdata kan sakna verksamheter eller underkategorier. Konserter och utställningsprogram behöver kontrolleras hos arrangören.' }, { headers: { 'Cache-Control':'public, max-age=300' } });
-  } catch (error) { const backup=backupResults(request);if(backup)return Response.json(backup,{headers:{'Cache-Control':'no-store'}});return Response.json({ error:error instanceof Error&&!/internal error|timed out|timeout|fetch failed/i.test(error.message)?error.message:'Platstjänsten svarar inte just nu. Prova igen om en stund. Dina val är kvar.' }, { status:502 }); }
+  } catch (error) { const backup=backupResults(request);console.warn(JSON.stringify({event:'catalog_fallback',source:backup?'reserve':'none',reason:error instanceof Error?error.message:'unknown'}));if(backup)return Response.json(backup,{headers:{'Cache-Control':'no-store'}});return Response.json({ error:error instanceof Error&&!/internal error|timed out|timeout|fetch failed/i.test(error.message)?error.message:'Platstjänsten svarar inte just nu. Prova igen om en stund. Dina val är kvar.' }, { status:502 }); }
 }

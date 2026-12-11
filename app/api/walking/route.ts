@@ -1,7 +1,9 @@
 import { validPoint } from '../../proximity';
+import { allow, buckets, crossSite, forbidden, tooMany } from '../../rate-limit';
 import { decodeShape, legKey } from '../../walking';
 import { distance, type Point } from '../../planner';
 export async function GET(request:Request) {
+  if(crossSite(request))return forbidden();if(!await allow(request,buckets.walking))return tooMany(buckets.walking);
   try{
     const params=new URL(request.url).searchParams;
     const points:Point[]=JSON.parse(params.get('points')||'[]');
