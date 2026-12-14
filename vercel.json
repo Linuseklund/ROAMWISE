@@ -1,5 +1,1 @@
-{
-  "framework": "nextjs",
-  "buildCommand": "next build --webpack",
-  "installCommand": "npm ci --legacy-peer-deps"
-}
+{"framework":"nextjs","installCommand":"npm ci --legacy-peer-deps --no-audit --no-fund --fetch-retries=1","buildCommand":"npm run build"}
