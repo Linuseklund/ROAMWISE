@@ -1,7 +1,7 @@
 import { backupResults } from '../../midtown-backup';
 import { proximity, validPoint } from '../../proximity';
 import type { Point } from '../../planner';
-import { boroughs, categoryDefinitions, foodTerms, isNewYork, optionQueries, matchesSelector, selectorTags, type CatalogPlace } from '../../catalog';
+import { boroughs, categoryDefinitions, foodTerms, isNewYork, optionQueries, matchesSelector, type CatalogPlace } from '../../catalog';
 const ROOT = 'https://data.cityofnewyork.us/resource/43nn-pn8j.json';
 const NYC_SOURCE = 'https://data.cityofnewyork.us/Health/DOHMH-New-York-City-Restaurant-Inspection-Results/43nn-pn8j';
 const PAGE = 100;
@@ -15,21 +15,6 @@ async function readJSON(url: string, timeoutMs = 45000) {
   const chunks: Uint8Array[] = []; let bytes = 0;
   while (true) { const { value, done } = await reader.read(); if (done) break; bytes += value.byteLength; if (bytes > 8_000_000) { await reader.cancel(); throw new Error('Sökningen är för stor. Välj en stadsdel eller en mer detaljerad kategori.'); } chunks.push(value); }
   const text = new TextDecoder(); return JSON.parse(chunks.map(c => text.decode(c, { stream:true })).join('') + text.decode());
-}
-const PHOTON_TYPES: Record<string,string> = { N:'node', W:'way', R:'relation' };
-/** Nearby named places from Photon, used when every Overpass server fails or returns nothing. */
-async function photonNearby(center: Point, radiusKm: number, selectors: string[], category: string, label: string, city: string, timeoutMs: number): Promise<CatalogPlace[]> {
-  const params = new URLSearchParams({ lat:String(center.lat), lon:String(center.lon), radius:String(Math.min(radiusKm,10)), limit:'50', lang:'en' });
-  for (const tag of selectorTags(selectors).slice(0,12)) params.append('osm_tag', tag);
-  const data = await readJSON(`https://photon.komoot.io/reverse?${params}`, timeoutMs);
-  const seen = new Set<string>();
-  type PhotonFeature = { geometry?: { coordinates?: number[] }; properties?: Record<string, string | number | undefined> };
-  return ((data.features || []) as PhotonFeature[]).flatMap((f) => {
-    const p = f.properties || {}, [lon, lat] = f.geometry?.coordinates || [];
-    if (!p.name || !validPoint({ lat, lon })) return [];
-    const id = `${PHOTON_TYPES[String(p.osm_type)] || 'node'}-${p.osm_id}`; if (seen.has(id)) return []; seen.add(id);
-    return [{ id, name:String(p.name), category, area:String(p.district || p.locality || p.city || city), address:[p.street, p.housenumber, p.postcode].filter(Boolean).join(' ') || 'Gatuadress saknas · position finns på kartan', lat, lon, details:[label], source:'Photon · OpenStreetMap' }];
-  });
 }
 export async function GET(request: Request) {
   try {
@@ -60,7 +45,7 @@ export async function GET(request: Request) {
       if (sort==='name' && cursor && /^\d+$/.test(cursor)) where.push(`camis > ${literal(cursor)}`);
       if (q) {
         const search = literal(`%${q.toUpperCase().replace(/[%_]/g,'')}%`);
-        where.push(`(upper(dba) like ${search} OR upper(street) like ${search} OR zipcode like ${search})`);
+        where.push(`(upper(dba) like ${search} OR upper(street) like ${search} OR zipcode like ${search} OR upper(cuisine_description) like ${search})`);
       }
       if (selected.length && !selected.includes('Alla')) {
         const terms = [...new Set(selected.flatMap(o => foodTerms[o] || []))];
@@ -93,6 +78,7 @@ export async function GET(request: Request) {
         const valid = Number(r.lat)>40 && Number(r.lat)<42 && Number(r.lon)<-72 && Number(r.lon)>-75;
         return { id:`nyc-${r.camis}`, name:r.name, area:r.borough, address:[r.building, r.street, r.zipcode].filter(Boolean).join(' '), category, cuisine:r.cuisine, lat:valid?Number(r.lat):undefined, lon:valid?Number(r.lon):undefined, phone:r.phone, details:[r.cuisine || 'Mattyp saknas'], source:'NYC Open Data', updated:r.updated?.slice(0,10) };
       });
+      if(!items.length){const backup=backupResults(request);if(backup)return Response.json(backup,{headers:{'Cache-Control':'no-store'}});}
       if(sortedIds)items.sort((a,b)=>sortedIds!.indexOf(a.id.slice(4))-sortedIds!.indexOf(b.id.slice(4)));
       return Response.json({ items, total:sortedTotal, warning:orderingFallback?'Sorteringen efter avstånd eller omväg kunde inte hämtas. Visar katalogordning med dina valda filter.':undefined, nextCursor:sortedIds?sortedNext:rows.length>PAGE?(orderingFallback?'catalog:':'')+rows[PAGE-1].camis:null, source:'NYC Open Data · DOHMH', sourceUrl:NYC_SOURCE, note:'Registrerade restauranger i stadens inspektionsdata. En post per verksamhets-ID; alla sidor kan hämtas. Registret garanterar inte öppet vid ditt besök. Pris och öppettider ingår inte.' }, { headers: { 'Cache-Control':'public, max-age=300' } });
       } catch(error) {
@@ -109,29 +95,15 @@ export async function GET(request: Request) {
     const [south,north,west,east] = g.boundingbox;
     const scope = radius&&origin ? `(around:${radius*1000},${origin.lat},${origin.lon})` : area ? '(area.search)' : `(${south},${west},${north},${east})`;
     const query = `[out:json][timeout:${routeSearch?5:10}];${area ? `area(${area})->.search;` : ''}(${optionQueries(category,selected).map(f=>`nwr${f}["name"]${scope};`).join('')});out center tags${routeSearch?' 120':''};`;
-    let data:any, overpassError:unknown;
-    const endpoints=['https://overpass.private.coffee/api/interpreter','https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
-    // Stay inside the browser's own timeout (26 s route / 35 s catalogue) so the Photon fallback still answers.
-    const tries=routeSearch?endpoints.slice(0,2):endpoints.slice(0,3);
-    for(let i=0;i<tries.length;i++) {
+    let data:any;
+    const endpoints=['https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+    for(let i=0;i<endpoints.length;i++) {
       try {
-        data=await readJSON(`${tries[i]}?data=${encodeURIComponent(query)}`,routeSearch?5000:7000);
+        data=await readJSON(`${endpoints[i]}?data=${encodeURIComponent(query)}`,12000);
         if(data.remark && (!routeSearch || !data.elements?.some((p:any)=>p.tags?.name && validPoint({lat:Number(p.lat??p.center?.lat),lon:Number(p.lon??p.center?.lon)})))) throw new Error('Karttjänsten kunde inte slutföra sökningen. Dina val är kvar. Försök igen om en stund.');
-        overpassError=undefined;break;
-      }catch(error){overpassError=error;data=undefined;}
+        break;
+      }catch(error){if(i===endpoints.length-1)throw error;}
     }
-    // Overpass is the complete source but is often overloaded; Photon keeps nearby
-    // suggestions working in every city, without subcategory or opening-hours detail.
-    const center:Point|null=origin&&radius?origin:validPoint({lat:Number(g.lat),lon:Number(g.lon)})?{lat:Number(g.lat),lon:Number(g.lon)}:null;
-    const fallback=async()=>{
-      if(!center||cursor)throw overpassError||new Error('Inga platser hittades.');
-      const found=await photonNearby(center,radius||5,optionQueries(category,selected),category,definition.label,city,routeSearch?5000:6000);
-      const filtered=q?found.filter(p=>`${p.name} ${p.area} ${p.address}`.toLowerCase().includes(q.toLowerCase())):found;
-      if(!filtered.length)throw overpassError||new Error('Inga platser hittades i närheten.');
-      if(origin)filtered.sort(rank);else filtered.sort((a,b)=>a.name.localeCompare(b.name,'en'));
-      return Response.json({items:filtered,total:filtered.length,nextCursor:null,warning:'Den fullständiga kartsökningen svarade inte. Visar närliggande platser från Photon; underkategorier och öppettider kan saknas.',source:'Photon · © OpenStreetMap contributors',sourceUrl:'https://photon.komoot.io',note:'Ett urval av närliggande namngivna platser. Kontrollera öppettider och utbud hos verksamheten.'},{headers:{'Cache-Control':'public, max-age=300'}});
-    };
-    if(!data)return await fallback();
     const seen = new Set<string>();
     const items: CatalogPlace[] = (data.elements || []).flatMap((item: any) => {
       const t = item.tags || {}; if (!t.name || t.opening_hours === 'closed') return [];
@@ -141,9 +113,8 @@ export async function GET(request: Request) {
       const areaLabel = t['addr:suburb'] || t['addr:district'] || (borough !== boroughs[0] && isNewYork(city) ? borough : t['addr:city'] || city);
       if (q && !`${t.name} ${t.brand||''} ${areaLabel} ${street}`.toLowerCase().includes(q.toLowerCase())) return [];
       const types = definition.options.filter(o=>o!=='Alla' && definition.queries[o].some(f=>matchesSelector(t,f)));
-      return [{ id:`${item.type}-${item.id}`, name:t.name, area:areaLabel, address:street || 'Gatuadress saknas · position finns på kartan', category, lat:Number.isFinite(lat)?lat:undefined,lon:Number.isFinite(lon)?lon:undefined,website:safeWeb(t.website||t['contact:website']),phone:t.phone||t['contact:phone'],openingHours:t.opening_hours,cuisine:t.cuisine,details:types.length?types:[definition.label],source:'OpenStreetMap',fame:!!(t.wikidata||t.wikipedia),chain:!!(t.brand||t['brand:wikidata']) }];
+      return [{ id:`${item.type}-${item.id}`, name:t.name, area:areaLabel, address:street || 'Gatuadress saknas · position finns på kartan', category, lat:Number.isFinite(lat)?lat:undefined,lon:Number.isFinite(lon)?lon:undefined,website:safeWeb(t.website||t['contact:website']),phone:t.phone||t['contact:phone'],openingHours:t.opening_hours,cuisine:t.cuisine,details:types.length?types:[definition.label],source:'OpenStreetMap' }];
     });
-    if(!items.length&&routeSearch)return await fallback();
     items.sort(sort==='name'?(a,b)=>a.name.localeCompare(b.name,'en')||a.id.localeCompare(b.id):rank);
     const offset = /^\d+$/.test(cursor) ? Math.min(Number(cursor),items.length) : 0;
     return Response.json({ items:items.slice(offset,offset+PAGE), warning:data.remark?'Sökningen avbröts. Visar de platser som hann hämtas.':undefined, total:items.length, nextCursor:offset+PAGE<items.length?String(offset+PAGE):null,source:'© OpenStreetMap contributors',sourceUrl:'https://www.openstreetmap.org/copyright',note:routeSearch?'Ett urval av närliggande platser från OpenStreetMap. Öppettider behöver kontrolleras.':'Alla namngivna kartposter som matchar sökningen, uppdelade i sidor. Kartdata kan sakna verksamheter eller underkategorier. Konserter och utställningsprogram behöver kontrolleras hos arrangören.' }, { headers: { 'Cache-Control':'public, max-age=300' } });

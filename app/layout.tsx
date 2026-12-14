@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import "./pocket.css";
 
 export const viewport: Viewport = {
   // The installed renderer omits viewportFit. Emit the complete tag below.

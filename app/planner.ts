@@ -1,8 +1,7 @@
 import { legKey, type WalkingLegs } from './walking';
 import { openingIntervals } from './opening';
 export type Point = { lat: number; lon: number };
-export type Stop = { id: string | number; minutes: number; lat?: number; lon?: number; category: string; openingHours?:string; notBefore?:number;notAfter?:number;meal?:string;finishBy?:number;terminal?:boolean;afterMeal?:string;
-  /** An extra suggestion: dropped before any other unpinned stop when time runs out. */ extra?:boolean };
+export type Stop = { id: string | number; minutes: number; lat?: number; lon?: number; category: string; openingHours?:string; notBefore?:number;notAfter?:number;meal?:string;finishBy?:number;terminal?:boolean;afterMeal?:string };
 export type Scheduled<T> = T & { arrival: number; departure: number; travelMinutes: number; km: number; waitMinutes?:number; openingStatus?:string;travelMode?:string };
 export const timeMinutes = (time: string) => { const [h, m] = time.split(':').map(Number); return h * 60 + m; };
 export const timeLabel = (minutes: number) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(Math.floor(minutes) % 60).padStart(2, '0')}${minutes >= 1440 ? ' (+1 dag)' : ''}`;
@@ -21,16 +20,23 @@ export const walkLeg = (a: Point | null, b: Point | null, tempo = 'Normalt') => 
 };
 export type TransportMode='walking'|'mixed';
 export function journeyLeg(a:Point|null,b:Point|null,tempo='Normalt',mode:TransportMode='walking',legs:WalkingLegs={}){
- const walk=a&&b&&legs[legKey(a,b,tempo)]||walkLeg(a,b,tempo);
+ const cached=a&&b?legs[legKey(a,b,tempo)]:undefined;
+ const direct=a&&b?distance(a,b):0;
+ const speed=tempo==='Lugnt'?3.5:tempo==='Högt'?5.5:4.5;
+ // Reject corrupt or mismatched cached paths that imply impossible shortcuts.
+ const usable=cached&&Number.isFinite(cached.km)&&Number.isFinite(cached.minutes)&&cached.km>=0&&cached.minutes>=0&&cached.km>=direct*.95&&cached.minutes+1>=direct/speed*60;
+ const walk=usable?cached:walkLeg(a,b,tempo);
  // Planning allowance, not a timetable: includes access, waiting and transfer margin.
  const transit=a&&b?Math.ceil(20+distance(a,b)*1.4/20*60):Infinity;
  return mode==='mixed'&&walk.minutes>transit?{km:distance(a!,b!)*1.4,minutes:transit,mode:'transit'}:{...walk,mode:'walking'};
 }
-export function plan<T extends Stop>(input: { candidates: T[]; origin: Point | null; destination: Point | null; start: number; deadline: number; tempo?: string; pinned?: (string | number)[]; first?: string | number; extra?: Record<string, number>; buffer?: number; walkingLegs?:WalkingLegs; date?:string;transportMode?:TransportMode }) {
+export function plan<T extends Stop>(input: { order?: (string|number)[]; candidates: T[]; origin: Point | null; destination: Point | null; start: number; deadline: number; tempo?: string; pinned?: (string | number)[]; first?: string | number; extra?: Record<string, number>; buffer?: number; walkingLegs?:WalkingLegs; date?:string;transportMode?:TransportMode }) {
   const { origin, destination, start, deadline, tempo = 'Normalt', pinned = [], extra = {}, buffer = 15 } = input;
   // Never present disconnected stops as a complete journey.
   if(!origin || !destination) return {route:[] as Scheduled<T>[],arrival:start,transport:0,km:0,home:{km:0,minutes:0},conflicts:[] as T[],omitted:[] as T[],margin:0,buffer,feasible:false};
   const pending = input.candidates.filter(p => pointOf(p));
+  const fixed=input.order?.filter(id=>pending.some(p=>p.id===id));
+  const preserve=!!fixed && fixed.length===pending.length && new Set(fixed).size===pending.length && (input.first==null||input.first===fixed[0]);
   const ordered: T[] = [];
   let cursor:Point|null = origin;
   while (pending.length) {
@@ -41,6 +47,7 @@ export function plan<T extends Stop>(input: { candidates: T[]; origin: Point | n
         if (distance(cursor, pointOf(pending[i])!) < distance(cursor, pointOf(pending[index])!)) index = i;
       }
     }
+    if(preserve)index=pending.findIndex(p=>p.id===fixed![ordered.length]);
     const next = pending.splice(index, 1)[0]; ordered.push(next); cursor = pointOf(next);
   }
   const travel=(a:Point|null,b:Point|null)=>journeyLeg(a,b,tempo,input.transportMode,input.walkingLegs);
@@ -62,7 +69,7 @@ export function plan<T extends Stop>(input: { candidates: T[]; origin: Point | n
       return {...p,minutes,arrival,departure:arrival+minutes,travelMinutes:leg.minutes,km:leg.km,travelMode:leg.mode,waitMinutes:arrival-time-leg.minutes,openingStatus:intervals===null?'Öppettider måste kontrolleras':'Inom registrerad öppettid'};
     }
     while(remaining.length) {
-      const options=remaining.map(slot).filter((p):p is NonNullable<typeof p>=>!!p);
+      const options=(preserve?remaining.slice(0,1):remaining).map(slot).filter((p):p is NonNullable<typeof p>=>!!p);
       if(!options.length){conflicts.push(...remaining);break;}
       options.sort((a,b)=>Number(!!a.terminal)-Number(!!b.terminal)||a.arrival-b.arrival||a.travelMinutes-b.travelMinutes);
       let next=options[0];
@@ -70,7 +77,7 @@ export function plan<T extends Stop>(input: { candidates: T[]; origin: Point | n
       if(meal&&!meal.terminal&&!next.meal&&next.departure+travel(pointOf(next),pointOf(meal)).minutes>meal.arrival)next=meal;
       // Protect time-bounded activities as well as meals before taking a flexible detour.
       const urgent=options.filter(p=>!p.terminal&&(p.notAfter!=null||p.finishBy!=null)).sort((a,b)=>Math.min(a.notAfter??Infinity,a.finishBy??Infinity)-Math.min(b.notAfter??Infinity,b.finishBy??Infinity));
-      for(const p of urgent){if(p.id===next.id)continue;const arrival=next.departure+travel(pointOf(next),pointOf(p)).minutes;if(arrival>(p.notAfter??Infinity)||arrival+p.minutes>(p.finishBy??Infinity)){next=p;break;}}
+      for(const p of urgent){if(p.id===next.id||Math.min(p.notAfter??Infinity,p.finishBy??Infinity)>=Math.min(next.notAfter??Infinity,next.finishBy??Infinity))continue;const arrival=next.departure+travel(pointOf(next),pointOf(p)).minutes;if(arrival>(p.notAfter??Infinity)||arrival+p.minutes>(p.finishBy??Infinity)){next=p;break;}}
       if(!route.length&&input.first!=null)next=options.find(p=>p.id===input.first)||next;
       const p=next,minutes=p.minutes,arrival=p.arrival,leg={minutes:p.travelMinutes,km:p.km};
       time = arrival + minutes; from = pointOf(p); transport += leg.minutes; km += leg.km;
@@ -83,13 +90,11 @@ export function plan<T extends Stop>(input: { candidates: T[]; origin: Point | n
   }
   let result = schedule(ordered);
   const omitted: T[] = [];
-  while (result.arrival + buffer > deadline) {
-    // Extra suggestions go first, so each interest keeps its best stop as long as possible.
-    let index = ordered.findLastIndex(p => p.extra && !pinned.includes(p.id));
-    if (index < 0) index = ordered.findLastIndex(p => !pinned.includes(p.id));
+  while (!preserve && result.arrival + buffer > deadline) {
+    const index = ordered.findLastIndex((p,i) => !pinned.includes(p.id) && schedule(ordered.filter((_,j)=>j!==i)).arrival < result.arrival);
     if (index < 0) break;
     omitted.unshift(...ordered.splice(index, 1)); result = schedule(ordered);
   }
-  return { ...result, omitted:[...omitted,...result.conflicts.filter(p=>!pinned.includes(p.id))], margin: deadline - result.arrival, buffer, feasible: result.arrival + buffer <= deadline&&!result.conflicts.some(p=>pinned.includes(p.id)) };
+  return { ...result, omitted:[...omitted,...result.conflicts.filter(p=>!pinned.includes(p.id))], margin: deadline - result.arrival, buffer, feasible: result.arrival + buffer <= deadline&&!result.conflicts.some(p=>preserve||pinned.includes(p.id)) };
 }
 export const directions = (origin: Point | null, destination: Point | null, mode = 'walking') => destination ? `https://www.google.com/maps/dir/?api=1${origin ? `&origin=${origin.lat},${origin.lon}` : ''}&destination=${destination.lat},${destination.lon}&travelmode=${mode}` : '#';
