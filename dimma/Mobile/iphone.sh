@@ -12,6 +12,6 @@ mkdir -p "$out"/{Engine/Source,Engine/Mobile,web,JUCE/modules}
 cp "$here"/../Source/{Engine,Values,Dice}.{h,cpp} "$here"/../Source/{Chords,Dsp,Patterns}.h "$out/Engine/Source"
 cp "$here"/{Core.h,Core.cpp,juce_parts.cpp} "$out/Engine/Mobile"
 cp "$here"/web/{index.html,data.js,text.js,sound.js,app.js} "$here"/../Resources/Barlow-* "$out/web"
-grep -v 'src="\(wasm\|core\).js"' "$here/web/index.html" > "$out/web/index.html" # the app has its own engine
+grep -v 'src="\(wasm\|core\).js"\|<link rel' "$here/web/index.html" > "$out/web/index.html" # the app has its own engine and icon
 cp "$juce/LICENSE.md" "$out/JUCE"
 cp -R "$juce"/modules/{juce_core,juce_audio_basics,juce_audio_formats,juce_dsp} "$out/JUCE/modules"
