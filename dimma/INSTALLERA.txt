@@ -28,4 +28,7 @@ KOM IGÅNG
 Lägg Dimma på ett MIDI-spår, skriv en lång ton och tryck play. Den lägsta
 tonen blir grundton, och mönstret spelar ackordet i takt med låten.
 
+Dimma är fri programvara under AGPLv3 och kommer utan garantier, se LICENSE.txt.
+Källkoden finns på
+https://github.com/linuseklund/roamwise/tree/claude/ecstatic-mendel-4ugjun/dimma
 Typsnittet Barlow används under SIL Open Font License, se Barlow-OFL.txt.

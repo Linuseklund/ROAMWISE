@@ -60,6 +60,13 @@ final class Link: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegat
         view?.loadFileURL(folder.appendingPathComponent("index.html"), allowingReadAccessTo: folder)
     }
 
+    // Links go to the browser; the page itself stays.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard let url = action.request.url, url.scheme == "https" else { return .allow }
+        await UIApplication.shared.open(url)
+        return .cancel
+    }
+
     // The system may throw the page away while the app is in the background.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         player.panic()

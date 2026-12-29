@@ -15,5 +15,8 @@ Tryck då på Play igen. Med ett betalt utvecklarkonto håller den ett år.
 App     själva appen (Swift)
 Engine  ljudmotorn, samma källkod som i pluginen
 web     skärmen
-JUCE    de delar av JUCE som ljudmotorn använder (juce.com, AGPLv3 eller
-        JUCE:s egen licens; välj en av dem innan appen sprids vidare)
+JUCE    de delar av JUCE som ljudmotorn använder (juce.com, AGPLv3)
+
+Dimma är fri programvara under AGPLv3, se LICENSE.txt. Att lägga appen på din
+egen telefon är fritt fram. App Stores villkor går däremot dåligt ihop med
+AGPLv3, så dit behövs JUCE:s egen licens.

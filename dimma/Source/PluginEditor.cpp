@@ -913,6 +913,9 @@ void PresetDisplay::paint (Graphics& g)
     g.drawText (modified ? String ("edited") : about, area.translated (0, 1), Justification::centredLeft, true);
 }
 
+// The licence asks for this to be easy to find. The phone page has the same link.
+static constexpr const char* sourceCode = "https://github.com/linuseklund/roamwise/tree/claude/ecstatic-mendel-4ugjun/dimma";
+
 void PresetDisplay::showPresets()
 {
     juce::PopupMenu menu;
@@ -930,6 +933,8 @@ void PresetDisplay::showPresets()
         menu.addSeparator();
         menu.addItem (999, "Show folder");
     }
+    menu.addSeparator();
+    menu.addItem (998, "Free software, AGPLv3: source code");
 
     menu.setLookAndFeel (&getLookAndFeel());
     menu.showMenuAsync (menuBelow (*this), [safe = SafePointer<PresetDisplay> (this), files] (int result)
@@ -939,6 +944,8 @@ void PresetDisplay::showPresets()
         auto& p = safe->processor;
         if (result == 999)
             DimmaProcessor::presetFolder().revealToUser();
+        else if (result == 998)
+            juce::URL (sourceCode).launchInDefaultBrowser();
         else
         {
             p.rememberForUndo();

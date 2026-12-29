@@ -205,6 +205,7 @@ function choose(id, label) {
 // Lists, from the bottom of the screen -------------------------------------------
 function sheet(title, rows, form) {
   $("sheetTitle").textContent = title;
+  $("licence").hidden = title !== "Presets";
   $("options").replaceChildren(...(form ? [form] : []), ...rows.map((r) => {
     if (r.heading) return make("h3", "", r.heading);
     const line = make("div", "row"), b = make("button");

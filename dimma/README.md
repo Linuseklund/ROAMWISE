@@ -80,5 +80,14 @@ wav-fil per preset, och `DimmaTests shot <fil.png>` ritar gränssnittet.
 
 ## Licenser
 
-JUCE används antingen under AGPLv3 eller JUCE:s egen licens. Välj en av dem innan du sprider
-pluginen vidare. Typsnittet Barlow har SIL Open Font License.
+Copyright (C) 2026 linuseklund. Dimma är fri programvara under
+[GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only) och kommer utan garantier.
+Licensen gäller den här mappen, inte resten av repot.
+
+- Du får använda, ändra, sprida och sälja Dimma, men den som får den, eller använder den över nätet,
+  ska också få källkoden under samma licens.
+- Musik du gör med Dimma är din och berörs inte.
+- Länken till källkoden finns i presetmenyn, i `Source/PluginEditor.cpp` och `Mobile/web/index.html`.
+  Flyttar koden ska båda ändras.
+- [JUCE](https://juce.com) används under AGPLv3, typsnittet Barlow under
+  [SIL Open Font License](Resources/Barlow-OFL.txt).

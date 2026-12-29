@@ -55,6 +55,7 @@ jobs:
           mkdir -p out/Dimma
           cp -R build/Dimma_artefacts/Release/VST3/Dimma.vst3 out/Dimma/
           cp dimma/INSTALLERA.txt dimma/Resources/Barlow-OFL.txt out/Dimma/
+          cp dimma/LICENSE out/Dimma/LICENSE.txt
           if [ "$RUNNER_OS" = macOS ]; then
             cp -R build/Dimma_artefacts/Release/AU/Dimma.component out/Dimma/
             cp dimma/Installera.command out/Dimma/
