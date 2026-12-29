@@ -691,6 +691,8 @@ public:
         popDecay = decayCoeff (0.004f, sr);
     }
 
+    void hush() noexcept { presence = pop = lp[0] = lp[1] = hp[0] = hp[1] = 0.0f; }
+
     // presence follows the music, so an idle track stays silent
     void process (float* left, float* right, int n, bool playing) noexcept
     {

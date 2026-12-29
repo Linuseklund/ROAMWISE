@@ -380,6 +380,42 @@ void testDelayTime()
         r.synth.processBlock (block, off);
         check (peak (r.run (1.0, {}), 0.05, 1.0, 48000) < 1.0e-4f, "and so does All Sound Off from the host");
     }
+
+    // Pressed while the chord is sounding, nothing of it may slip into the echo.
+    for (const bool fromHost : { false, true })
+    {
+        float left = 0.0f, jump = 0.0f, usual = 0.0f;
+        for (int i = 0; i < 12; ++i)
+        {
+            Rig r;
+            r.synth.loadFactoryPreset (i);
+            r.set ("dlMix", 0.6f);
+            r.set ("dlFb", 1.0f);
+            r.set ("rvMix", 0.6f);
+            r.set ("dust", 0.5f);
+            const auto before = r.run (1.0 + 0.037 * i, { { 0.0, 48, 127 } });
+            juce::AudioBuffer<float> block (2, 512);
+            juce::MidiBuffer off;
+            const int at = fromHost ? 40 * i : 0;
+            if (fromHost)
+                off.addEvent (juce::MidiMessage::allSoundOff (1), at);
+            else
+            {
+                r.synth.panic();
+                off.addEvent (juce::MidiMessage::noteOff (1, 48), 0);
+            }
+            r.synth.processBlock (block, off);
+
+            float last = before.getSample (0, before.getNumSamples() - 1);
+            for (int k = before.getNumSamples() - 9600; k < before.getNumSamples(); ++k)
+                usual = juce::jmax (usual, std::abs (before.getSample (0, k) - before.getSample (0, k - 1)));
+            for (int k = 0; k < 512; ++k)
+                jump = juce::jmax (jump, std::abs (block.getSample (0, k) - std::exchange (last, block.getSample (0, k))));
+            left = juce::jmax (left, peak (r.run (1.5, {}), 0.01, 1.5, 48000));
+        }
+        check (left < 1.0e-4f && jump <= usual, juce::String (fromHost ? "All Sound Off" : "Panic") + " in the middle of a chord leaves nothing behind (" + juce::String (left, 6)
+               + "), without a click (" + juce::String (jump, 3) + ", the chords move by up to " + juce::String (usual, 3) + ")");
+    }
 }
 
 void testState()

@@ -31,7 +31,7 @@ button svg { display: block; margin: auto; width: 20px; height: 20px; fill: none
 
 main {
   height: 100vh; height: 100dvh; max-width: 1100px; margin: auto; display: grid; gap: 8px;
-  grid-template: "top" 44px "fog" minmax(56px, 1fr) "rhythm" auto "tabs" 44px "knobs" 200px "play" 44px "keys" minmax(104px, 160px) / minmax(0, 1fr);
+  grid-template: "top" 44px "fog" minmax(44px, 1fr) "rhythm" auto "tabs" 44px "knobs" minmax(156px, 200px) "play" 44px "keys" minmax(96px, 160px) / minmax(0, 1fr);
   padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
 }
 .row { display: flex; gap: 6px; align-items: stretch }
@@ -118,11 +118,11 @@ form button { background: var(--sea) !important; color: var(--well); flex: 0 0 a
 
 @media (max-width: 374px) { .pick .num { display: none } .tabs button { padding: 0 9px } .play button { font-size: 15px } }
 @media (max-height: 700px) and (orientation: portrait) {
-  main { grid-template-rows: 44px minmax(44px, 1fr) auto 44px 176px 44px minmax(88px, 120px); gap: 6px }
+  main { grid-template-rows: 44px minmax(28px, 1fr) auto 44px minmax(150px, 176px) 44px minmax(84px, 120px); gap: 6px }
   .steps button { min-height: 38px }
 }
 @media (max-height: 640px) and (orientation: portrait) {
-  main { grid-template-rows: 42px minmax(0, 1fr) auto 40px 150px 42px 76px }
+  main { grid-template-rows: 42px minmax(0, 1fr) auto 40px minmax(112px, 150px) 42px minmax(64px, 90px) }
   .rhythm { gap: 6px }
   .fog { min-height: 0 }
   .steps { grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 3px }

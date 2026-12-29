@@ -106,6 +106,7 @@ private:
     void  noteOn (int note, int velocity, int samplePos);
     void  noteOff (int note);
     void  releaseKey (int note);
+    void  cut (int samplePos);
     void  chokeAll (float seconds);
     void  strike (float level, float accent, const Chord&, int subNote, int midiNote, int gateSamples);
     void  strikeKeys();
@@ -170,6 +171,8 @@ private:
     dsp::Reverb     reverb;
     dsp::Dust       dust;
     float dc[2] {}, dcCoeff = 0, cut1[2] {}, cut2[2] {}, limiterInput = 0, lastPeak = 0;
+    float lastOut[2] {}, falling[2] {};    // eases the output to zero after a sudden stop
+    int   cutAt = -1;                      // where in this block everything stops, if it does
     dsp::Smoothed lowCut, width;
     std::atomic<bool> silenceRequested { false };
     bool  bypassed = false;

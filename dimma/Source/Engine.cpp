@@ -82,6 +82,9 @@ void Engine::reset()
     reverb.reset();
     restartMovement();
     dc[0] = dc[1] = cut1[0] = cut1[1] = cut2[0] = cut2[1] = 0.0f;
+    dust.hush();
+    lastOut[0] = lastOut[1] = falling[0] = falling[1] = 0.0f;
+    cutAt = -1;
     limiterInput = 0.0f;
     silenceRequested = false;
     bypassed = false;
@@ -155,6 +158,7 @@ void Engine::processBypassed (const EngineParams& params, const Transport& trans
         for (auto& h : hits)
             h.active = false;
         clearTails();
+        lastOut[0] = lastOut[1] = falling[0] = falling[1] = 0.0f;
         bypassed = numSamples > 0;
     }
     else
@@ -232,11 +236,9 @@ void Engine::process (const EngineParams& params, const Transport& transport, co
         snapToTargets();
     bypassed = false;
 
+    cutAt = -1;
     if (silenceRequested.exchange (false))
-    {
-        chokeAll (0.01f);
-        clearTails();
-    }
+        cut (0);
 
     // Where are we in the pattern?
     const bool gridChanged = ! juce::exactlyEqual (lastStepBeats, p.stepBeats)
@@ -340,8 +342,36 @@ void Engine::process (const EngineParams& params, const Transport& transport, co
     if (! transport.playing)
         freePpq = expectedPpq;
 
-    for (int done = 0; done < numSamples; done += maxChunk)
-        renderEffects (left + done, right + done, juce::jmin (maxChunk, numSamples - done));
+    const auto effects = [&] (int from, int to)
+    {
+        for (; from < to; from += maxChunk)
+            renderEffects (left + from, right + from, juce::jmin (maxChunk, to - from));
+    };
+    if (cutAt >= 0)
+    {
+        // The effects are emptied where the stop came, so that nothing played before it echoes on.
+        effects (0, cutAt);
+        falling[0] = cutAt > 0 ? left[cutAt - 1]  : lastOut[0];
+        falling[1] = cutAt > 0 ? right[cutAt - 1] : lastOut[1];
+        clearTails();
+        dust.hush();
+    }
+    effects (juce::jmax (0, cutAt), numSamples);
+
+    if (std::abs (falling[0]) + std::abs (falling[1]) > 1.0e-6f)
+    {
+        const float fall = dsp::decayCoeff (0.01f, sr);
+        for (int i = juce::jmax (0, cutAt); i < numSamples; ++i)
+        {
+            left[i]  = juce::jlimit (-1.0f, 1.0f, left[i]  + (falling[0] *= fall));
+            right[i] = juce::jlimit (-1.0f, 1.0f, right[i] + (falling[1] *= fall));
+        }
+    }
+    if (numSamples > 0)
+    {
+        lastOut[0] = left[numSamples - 1];
+        lastOut[1] = right[numSamples - 1];
+    }
 
     if (std::none_of (hits.begin(), hits.end(), [] (const Hit& h) { return h.active; }))
     {
@@ -378,10 +408,7 @@ void Engine::handleMidi (const juce::MidiMessage& m, int samplePos)
         for (int n = 0; n < 128; ++n)
             releaseKey (n);
         if (m.isAllSoundOff())
-        {
-            chokeAll (0.01f);
-            clearTails();
-        }
+            cut (samplePos);
     }
 }
 
@@ -483,6 +510,14 @@ void Engine::releaseKey (int note)
     // Letting go of a chord that has been held a while is not that.
     else if (! p.midiTrigger && lastStepStruck && (float) samplesSinceStep < 0.045f * sr && anyKeyIsNew() && ! (heldChord() == lastChord))
         pendingStrike = 0;
+}
+
+void Engine::cut (int samplePos)
+{
+    for (auto& h : hits)
+        h.active = false;
+    pendingStrike = -1;
+    cutAt = samplePos;
 }
 
 void Engine::chokeAll (float seconds)
