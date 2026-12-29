@@ -2,6 +2,7 @@
 // makes is measured.
 //
 //   DimmaTests                    run everything
+//   DimmaTests <group> ...        run some of it, see the bottom of this file
 //   DimmaTests render <folder>    write a wav per factory preset, with levels
 //   DimmaTests shot <file.png>    draw the editor while it plays
 
@@ -192,7 +193,7 @@ void testTiming()
     {
         Rig r (sr, block);
         blips (r);
-        r.set ("pattern", 1.0f); // Dotted: steps 1 4 7 10 13
+        r.set ("pattern", 24.0f); // Every third: steps 1 4 7 10 13
         r.host.bpm = 128.0;
         const auto out = r.run (3.75, { { 0.0, 48, 100 } }); // two bars at 128 is 3.75 s
         const auto found = onsets (out, 0.01f, (int) (0.1 * sr));
@@ -234,7 +235,7 @@ void testTiming()
         Rig r;
         blips (r);
         r.host.playing = false;
-        r.set ("pattern", 1.0f);
+        r.set ("pattern", 24.0f);
         const auto found = onsets (r.run (1.0, { { 0.21, 48, 100 } }), 0.01f, 4800);
         check (! found.empty() && std::abs (found[0] / 48000.0 - 0.21) < 0.002, "with the transport stopped, the pattern starts with the key");
     }
@@ -365,7 +366,17 @@ void testDelayTime()
         r.synth.loadFactoryPreset (8);
         r.set ("dlFb", 1.1f);
         const auto out = r.run (30.0, { { 0.0, 48, 127 }, { 2.0, 48, 0 } });
-        check (peak (out, 28.0, 30.0, 48000) > 0.02f && allFinite (out), "110% feedback howls without running away (" + juce::String (peak (out, 28.0, 30.0, 48000), 2) + ")");
+        const float chords = peak (out, 0.0, 2.0, 48000), howl = peak (out, 28.0, 30.0, 48000);
+        check (howl > 0.02f && howl < 0.8f * chords && allFinite (out), "110% feedback sustains on its own but stays under the chords (" + juce::String (howl, 2) + " against " + juce::String (chords, 2) + ")");
+        r.synth.panic();
+        check (peak (r.run (1.0, {}), 0.05, 1.0, 48000) < 1.0e-4f, "Panic stops it");
+
+        r.run (6.0, { { 0.0, 48, 127 }, { 2.0, 48, 0 } });
+        juce::AudioBuffer<float> block (2, 512);
+        juce::MidiBuffer off;
+        off.addEvent (juce::MidiMessage::allSoundOff (1), 0);
+        r.synth.processBlock (block, off);
+        check (peak (r.run (1.0, {}), 0.05, 1.0, 48000) < 1.0e-4f, "and so does All Sound Off from the host");
     }
 }
 
@@ -380,7 +391,9 @@ void testState()
         r.synth.randomiseAll();
         r.synth.generatePattern();
         r.synth.setStep (3, stepGhost);
-        r.synth.presetName = juce::String::fromUTF8 ("Min \xc3\xa5\xc3\xa4\xc3\xb6");
+        const auto named = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::String::fromUTF8 ("Min \xc3\xa5\xc3\xa4\xc3\xb6.dimma"));
+        r.synth.savePresetFile (named);
+        named.deleteFile();
         steps = r.synth.currentSteps();
         for (auto* p : r.synth.getParameters())
             before.push_back (p->getValue());
@@ -395,7 +408,7 @@ void testState()
             worst = juce::jmax (worst, std::abs (r.synth.getParameters()[(int) i]->getValue() - before[i]));
         check (worst < 0.0001f, "a saved project comes back exactly");
         check (r.synth.currentSteps() == steps, "with your own pattern");
-        check (r.synth.presetName == juce::String::fromUTF8 ("Min \xc3\xa5\xc3\xa4\xc3\xb6"), "and the preset name");
+        check (r.synth.presetName() == juce::String::fromUTF8 ("Min \xc3\xa5\xc3\xa4\xc3\xb6"), "and the preset name");
     }
     {
         Rig r;
@@ -403,13 +416,6 @@ void testState()
         r.synth.setStateInformation (junk, (int) sizeof (junk));
         r.synth.setStateInformation (data.getData(), (int) data.getSize() / 2);
         check (allFinite (r.run (0.2, { { 0.0, 48, 100 } })), "damaged data is ignored");
-    }
-    {
-        Rig r;
-        const float cutoff = r.synth.value ("cutoff");
-        r.synth.randomiseAll();
-        r.synth.undo();
-        check (juce::approximatelyEqual (r.synth.value ("cutoff"), cutoff) && r.synth.patternIndex() == 1, "undo brings the sound back");
     }
     {
         Rig r;
@@ -440,11 +446,470 @@ void testState()
     }
 }
 
+// The lowest note that is clearly sounding.
+int lowestSounding (const juce::AudioBuffer<float>& b, double from, double length)
+{
+    double loudest = 0.0;
+    std::array<double, 128> e {};
+    for (int n = 30; n < 90; ++n)
+        loudest = juce::jmax (loudest, e[(size_t) n] = energyAt (b, noteHz (n), (int) (from * 48000), (int) (length * 48000), 48000));
+    for (int n = 30; n < 90; ++n)
+        if (e[(size_t) n] > 0.4 * loudest)
+            return n;
+    return -1;
+}
+
+double decibels (double ratio) { return 20.0 * std::log10 (juce::jmax (1.0e-9, ratio)); }
+
+void testPlayingLikeAPerson()
+{
+    std::cout << "Keys that are not quite on time\n";
+    for (const auto& [from, to] : { std::pair (57, 62), { 62, 57 } })
+    {
+        juce::String wrong;
+        for (double overlap : { -0.010, -0.002, 0.001, 0.005, 0.012, 0.020, 0.030 })
+            for (double early : { -0.012, 0.0, 0.010 })
+            {
+                Rig r;
+                r.plain();
+                r.set ("waveA", 4.0f); // sine
+                r.set ("decay", 1.0f);
+                // Bar two starts at 2 s; the new key comes around then, the old one goes a little later.
+                const double press = 2.0 - early;
+                const auto out = r.run (2.5, { { 0.0, from, 100 }, { press, to, 100 }, { press + overlap, from, 0 } });
+                if (lowestSounding (out, 2.07, 0.25) != to)
+                    wrong << " " << juce::roundToInt (overlap * 1000) << "/" << juce::roundToInt (early * 1000);
+            }
+        check (wrong.isEmpty(), juce::String (to > from ? "a higher" : "a lower") + " key takes over on the beat, with gaps and overlaps up to 30 ms" + wrong);
+    }
+
+    {
+        Rig r;
+        blips (r);
+        r.set ("pattern", 0.0f);
+        const auto out = r.run (1.0, { { 0.0, 45, 100 }, { 0.0, 57, 100 }, { 0.02, 45, 0 } });
+        check (onsets (out, 0.01f, 480).size() <= 2, "a short chord does not stutter");
+    }
+
+    // MIDI trigger: three fingers, one chord
+    {
+        Rig one, three;
+        for (auto* r : { &one, &three })
+        {
+            r->plain();
+            r->set ("waveA", 4.0f);
+            r->set ("trigger", 1.0f);
+        }
+        const auto a = one.run (0.6, { { 0.1, 45, 100 } }), b = three.run (0.6, { { 0.1, 52, 100 }, { 0.104, 45, 100 }, { 0.109, 57, 100 } });
+        const double change = decibels (loudness (b, 48000) > -90 ? std::pow (10.0, (loudness (b, 48000) - loudness (a, 48000)) / 20.0) : 0.0);
+        check (lowestSounding (b, 0.2, 0.3) == 45 && std::abs (change) < 1.0, "MIDI trigger: keys pressed together make one chord on the lowest (" + juce::String (change, 1) + " dB)");
+    }
+
+    // Stop with a key down
+    for (int pattern : { 0, 46 })
+    {
+        Rig r;
+        blips (r);
+        r.set ("pattern", (float) pattern);
+        r.run (0.30, { { 0.0, 48, 100 } });
+        r.host.playing = false;
+        const auto after = r.run (1.5, { { 1.0, 48, 0 }, { 1.2, 48, 100 } });
+        check (peak (after, 0.12, 1.19, 48000) < 0.001f && peak (after, 1.2, 1.3, 48000) > 0.05f, "pressing stop with a key down is silent, and the next key starts afresh");
+    }
+
+    // The sub belongs to the root whatever the voicing
+    for (int inversion = 0; inversion < 4; ++inversion)
+    {
+        Rig r;
+        r.plain();
+        r.set ("waveA", 4.0f);
+        r.set ("sub", 1.0f);
+        r.set ("inversion", (float) inversion);
+        r.set ("decay", 5.0f);
+        const auto out = r.run (1.2, { { 0.0, 57, 100 } });
+        const double root = energyAt (out, noteHz (45), 4800, 48000, 48000), third = energyAt (out, noteHz (48), 4800, 48000, 48000);
+        check (root > 10.0 * third, "sub plays the root in inversion " + juce::String (inversion));
+    }
+}
+
+void testBypass()
+{
+    std::cout << "Bypass\n";
+    Rig r;
+    r.set ("dlFb", 0.9f);
+    r.set ("pattern", 46.0f);
+    r.run (1.0, { { 0.0, 48, 100 } });
+
+    juce::AudioBuffer<float> block (2, 512);
+    juce::MidiBuffer midi;
+    r.synth.processBlockBypassed (block, midi);
+    float jump = 0.0f;
+    for (int i = 1; i < 512; ++i)
+        jump = juce::jmax (jump, std::abs (block.getSample (0, i) - block.getSample (0, i - 1)));
+    check (jump < 0.2f && std::abs (block.getSample (0, 511)) < 1.0e-6f, "fades out");
+
+    midi.addEvent (juce::MidiMessage::noteOff (1, 48), 10); // let go while bypassed
+    r.synth.processBlockBypassed (block, midi);
+    check (block.getMagnitude (0, 512) < 1.0e-6f, "stays silent");
+    check (peak (r.run (2.0, {}), 0.0, 2.0, 48000) < 1.0e-4f, "comes back without stuck notes or old echoes");
+    check (peak (r.run (0.5, { { 0.0, 48, 100 } }), 0.0, 0.5, 48000) > 0.05f, "and plays again");
+}
+
+void testEvenness()
+{
+    std::cout << "Evenness\n";
+
+    // Every strike should have the same bottom end.
+    for (int preset : { 0, 1, 11 })
+    {
+        Rig r;
+        r.synth.loadFactoryPreset (preset);
+        for (auto* id : { "dlMix", "rvMix", "phMix", "lfoDepth", "prob" })
+            r.set (id, juce::String (id) == "prob" ? 1.0f : 0.0f);
+        r.set ("pattern", 38.0f);
+        r.set ("lowCut", 20.0f);
+        r.set ("accent", 0.0f);
+        const int root = 45 + 12 * juce::roundToInt (r.synth.value ("octave"));
+        const auto out = r.run (12.0, { { 0.0, 45, 100 } });
+        double lo = 1.0e9, hi = 0.0;
+        for (int beat = 1; beat < 23; ++beat)
+        {
+            const double e = energyAt (out, noteHz (root), beat * 24000 + 1200, 9600, 48000);
+            lo = juce::jmin (lo, e);
+            hi = juce::jmax (hi, e);
+        }
+        check (decibels (hi / lo) < 3.0, "root note varies " + juce::String (decibels (hi / lo), 1) + " dB between strikes in " + juce::String::fromUTF8 (factoryPresets()[(size_t) preset].name));
+    }
+
+    // Left and right
+    for (float ping : { 0.0f, 0.5f, 1.0f })
+    {
+        Rig r;
+        r.set ("dlPing", ping);
+        r.set ("open", 1.0f);
+        r.set ("pattern", 24.0f);
+        const auto out = r.run (24.0, { { 0.0, 48, 100 } });
+        const double lean = decibels (out.getRMSLevel (0, 0, out.getNumSamples()) / out.getRMSLevel (1, 0, out.getNumSamples()));
+        check (std::abs (lean) < 0.7, "sits in the middle with ping-pong at " + juce::String (juce::roundToInt (ping * 100)) + "% (" + juce::String (lean, 2) + " dB)");
+    }
+
+    // Changing the colour should not change the level much.
+    const auto level = [] (std::initializer_list<std::pair<const char*, float>> values)
+    {
+        Rig r;
+        for (auto& [id, v] : values)
+            r.set (id, v);
+        r.set ("dlMix", 0.0f);
+        r.set ("rvMix", 0.0f);
+        r.set ("lowCut", 20.0f);
+        return loudness (r.run (3.0, { { 0.0, 48, 100 } }), 48000);
+    };
+    const float lowpass = level ({ { "fltMode", 0.0f } }), band = level ({ { "fltMode", 1.0f } }), high = level ({ { "fltMode", 2.0f } });
+    check (std::abs (band - lowpass) < 5.0f && std::abs (high - lowpass) < 6.5f, "filter modes: lowpass " + juce::String (lowpass, 1) + ", bandpass " + juce::String (band, 1) + ", highpass " + juce::String (high, 1) + " dB");
+
+    juce::String detail;
+    float lo = 100.0f, hi = -100.0f;
+    for (int type = 0; type < 4; ++type)
+        for (float drive : { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f })
+        {
+            const float l = level ({ { "distType", (float) type }, { "drive", drive }, { "distMix", 1.0f }, { "distTone", 16000.0f } });
+            lo = juce::jmin (lo, l);
+            hi = juce::jmax (hi, l);
+            detail << " " << juce::String (l, 1);
+        }
+    check (hi - lo < 4.0f, "drive changes the level by " + juce::String (hi - lo, 1) + " dB at most, over all four types:" + detail);
+
+    // Dice
+    Rig r;
+    int far = 0;
+    lo = 100.0f;
+    hi = -100.0f;
+    constexpr int rolls = 40;
+    for (int i = 0; i < rolls; ++i)
+    {
+        r.synth.randomiseAll();
+        r.synth.reset();
+        const float l = loudness (r.run (4.0, { { 0.0, 48, 100 } }), 48000);
+        far += l < -26.0f || l > -9.0f ? 1 : 0;
+        lo = juce::jmin (lo, l);
+        hi = juce::jmax (hi, l);
+    }
+    check (far == 0, "Randomise all, " + juce::String (rolls) + " times: between " + juce::String (lo, 1) + " and " + juce::String (hi, 1) + " dB");
+}
+
+void testSound()
+{
+    std::cout << "Sound\n";
+    {
+        // With B at the same pitch, everything real is a multiple of the note.
+        double worst = -200.0;
+        juce::String detail;
+        for (int note : { 60, 72, 84 })
+        {
+            Rig r;
+            r.plain();
+            r.set ("chord", (float) thruChord);
+            r.set ("fm", 0.5f);
+            r.set ("pattern", 0.0f);
+            r.set ("decay", 10.0f);
+            const auto out = r.run (1.6, { { 0.0, note, 100 } });
+
+            constexpr int order = 15, size = 1 << order;
+            juce::dsp::FFT fft (order);
+            juce::dsp::WindowingFunction<float> window ((size_t) size, juce::dsp::WindowingFunction<float>::blackmanHarris);
+            std::vector<float> d ((size_t) size * 2);
+            std::copy_n (out.getReadPointer (0) + 24000, size, d.begin());
+            window.multiplyWithWindowingTable (d.data(), (size_t) size);
+            fft.performFrequencyOnlyForwardTransform (d.data(), true);
+
+            // The odd fold-back lands right on a harmonic; the rest shows up in between.
+            const double f = noteHz (note) * size / 48000.0;
+            double real = 0.0, folded = 0.0;
+            for (int bin = 20; bin < size / 2; ++bin)
+            {
+                const double away = std::abs (bin - f * std::round (bin / f));
+                const double e = (double) d[(size_t) bin] * d[(size_t) bin];
+                if (away < 0.12 * f)     real += e;
+                else if (away > 0.2 * f) folded += e;
+            }
+            worst = juce::jmax (worst, 0.5 * decibels (folded / real));
+            detail << " " << juce::String (0.5 * decibels (folded / real), 1);
+        }
+        check (worst < -38.0, "frequency modulation folds back " + juce::String (worst, 1) + " dB below the sound:" + detail);
+    }
+    {
+        // Crush at full drive: the tail should thin out, not be switched off.
+        Rig r;
+        r.plain();
+        r.set ("pattern", 0.0f);
+        r.set ("decay", 5.0f);
+        r.set ("distType", 3.0f);
+        r.set ("drive", 1.0f);
+        r.set ("distMix", 1.0f);
+        const auto out = r.run (1.9, { { 0.0, 48, 100 } });
+        const double early = out.getRMSLevel (0, 4800, 4800), late = out.getRMSLevel (0, 67200, 4800);
+        check (decibels (late / early) > -40.0 && decibels (late / early) < -6.0, "Crush lets a tail fade (" + juce::String (decibels (late / early), 1) + " dB after 1.3 s)");
+    }
+    {
+        // How far single tones stick out of the reverb tail, at each size.
+        juce::String sizes;
+        double worst = 0.0;
+        for (float size : { 0.0f, 0.5f, 1.0f })
+        {
+            Rig r;
+            r.synth.setValue ("rvSize", size);
+            r.synth.setValue ("rvMix", 1.0f);
+            r.synth.setValue ("rvDecay", 3.0f);
+            r.synth.setValue ("dlMix", 0.0f);
+            r.synth.setValue ("phMix", 0.0f);
+            r.synth.setValue ("waveA", (float) dsp::noise);
+            r.synth.setValue ("mixAB", 0.0f);
+            r.synth.setValue ("fltMode", 0.0f);
+            r.synth.setValue ("cutoff", 16000.0f);
+            r.synth.setValue ("reso", 0.0f);
+            r.synth.setValue ("decay", 0.08f);
+            r.synth.setValue ("pattern", 0.0f);
+            const auto out = r.run (1.9, { { 0.0, 48, 100 } });
+
+            constexpr int order = 15, n = 1 << order;
+            juce::dsp::FFT fft (order);
+            juce::dsp::WindowingFunction<float> window ((size_t) n, juce::dsp::WindowingFunction<float>::hann);
+            std::vector<float> d ((size_t) n * 2);
+            std::copy_n (out.getReadPointer (0) + 48000, n, d.begin());
+            window.multiplyWithWindowingTable (d.data(), (size_t) n);
+            fft.performFrequencyOnlyForwardTransform (d.data(), true);
+            const auto bin = [] (double hz) { return (std::ptrdiff_t) (hz * n / 48000.0); };
+            double sticksOut = 0.0;
+            for (double from = 200.0; from < 3000.0; from += 150.0) // against its neighbours, since the tail is not flat
+            {
+                std::vector<float> band (d.begin() + bin (from), d.begin() + bin (from + 300.0));
+                const float top = *std::max_element (band.begin(), band.end());
+                std::nth_element (band.begin(), band.begin() + (std::ptrdiff_t) band.size() / 2, band.end());
+                sticksOut = juce::jmax (sticksOut, decibels (top / band[band.size() / 2]));
+            }
+            worst = juce::jmax (worst, sticksOut);
+            sizes << " " << juce::String (sticksOut, 0);
+        }
+        check (worst < 26.0, "no reverb size rings: strongest tone over the middle one," + sizes + " dB");
+    }
+    {
+        // The same song should bounce the same way twice.
+        Rig r;
+        r.synth.loadFactoryPreset (18);
+        r.set ("prob", 0.5f);
+        r.set ("dust", 0.0f);
+        const std::vector<NoteEvent> song { { 0.0, 48, 100 }, { 3.9, 48, 0 } };
+        r.synth.prepareToPlay (48000.0, 512);
+        const auto first = r.run (6.0, song);
+        r.synth.prepareToPlay (48000.0, 512);
+        r.host.ppq = 0.0;
+        const auto second = r.run (6.0, song);
+        float diff = 0.0f;
+        for (int i = 0; i < first.getNumSamples(); ++i)
+            diff = juce::jmax (diff, std::abs (first.getSample (0, i) - second.getSample (0, i)));
+        check (diff < 1.0e-5f, "two bounces of the same song are the same, chance and all");
+    }
+}
+
+struct Listener final : juce::AudioProcessorListener
+{
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override { ++values; }
+    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override { changes += d.nonParameterStateChanged ? 1 : 0; }
+    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int) override { ++gestures; }
+    void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int) override {}
+    int values = 0, changes = 0, gestures = 0;
+};
+
+void testHostAndHistory()
+{
+    std::cout << "Host and undo\n";
+    {
+        Rig r;
+        Listener host;
+        r.synth.addListener (&host);
+        r.synth.setPattern (userPattern);
+        host = {};
+        r.synth.setStep (2, stepAccent);
+        check (host.changes > 0, "editing a step tells the host the project has changed");
+        host = {};
+        r.synth.loadFactoryPreset (3);
+        r.synth.randomiseAll();
+        check (host.values > 0 && host.gestures == 0 && host.changes >= 2, "presets and dice do not pose as knob movements");
+        host = {};
+        r.set ("cutoff", 500.0f);
+        check (host.gestures == 1, "but a knob does");
+        r.synth.removeListener (&host);
+    }
+    {
+        Rig r;
+        const auto turn = [&r] (const char* id, float v) { r.synth.rememberForUndo(); r.set (id, v); };
+        const float cutoff = r.synth.value ("cutoff"), reso = r.synth.value ("reso");
+        turn ("cutoff", 2000.0f);
+        turn ("reso", 0.7f);
+        r.synth.randomiseAll();
+        turn ("volume", -20.0f);
+
+        r.synth.undo();
+        check (std::abs (r.synth.value ("volume") + 3.0f) < 0.05f && r.synth.presetName() == "Untitled", "undo takes back one thing at a time");
+        r.synth.undo();
+        check (std::abs (r.synth.value ("cutoff") - 2000.0f) < 1.0f && std::abs (r.synth.value ("reso") - 0.7f) < 0.001f && r.synth.presetName() == "Vinga", "a roll comes off without touching what was set before it");
+        r.synth.undo();
+        r.synth.undo();
+        check (std::abs (r.synth.value ("cutoff") - cutoff) < 1.0f && std::abs (r.synth.value ("reso") - reso) < 0.001f && ! r.synth.isModified(), "all the way back is unedited");
+        r.synth.redo();
+        r.synth.redo();
+        check (std::abs (r.synth.value ("reso") - 0.7f) < 0.001f && r.synth.isModified() && r.synth.canRedo(), "redo goes forward again");
+
+        juce::MemoryBlock state;
+        r.synth.getStateInformation (state);
+        r.synth.setStateInformation (state.getData(), (int) state.getSize());
+        check (r.synth.isModified(), "a project remembers that the preset was edited");
+        r.synth.undo();
+        check (std::abs (r.synth.value ("reso") - 0.7f) < 0.001f, "undo does not reach back past loading a project");
+    }
+}
+
+template <typename Type>
+void collect (juce::Component& c, std::vector<Type*>& found)
+{
+    for (auto* child : c.getChildren())
+    {
+        if (auto* t = dynamic_cast<Type*> (child))
+            found.push_back (t);
+        collect (*child, found);
+    }
+}
+
+void testEditor()
+{
+    std::cout << "Editor\n";
+    Rig r;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (r.synth.createEditor());
+    std::vector<Knob*> knobs;
+    std::vector<Adjustable*> others;
+    collect (*editor, knobs);
+    collect (*editor, others);
+
+    const auto knob = [&] (const juce::String& title) -> Knob&
+    {
+        for (auto* k : knobs)
+            if (k->getTitle() == title)
+                return *k;
+        std::cout << "no knob called " << title << "\n";
+        std::abort();
+    };
+
+    // 50 parameters: all but pattern, trigger, open and tempo are knobs.
+    bool explained = knobs.size() == 46;
+    for (auto* k : knobs)
+        explained = explained && k->getTitle().isNotEmpty() && k->getTooltip().isNotEmpty() && k->getWantsKeyboardFocus();
+    for (auto* a : others)
+        explained = explained && a->getTitle().isNotEmpty() && a->getTooltip().isNotEmpty() && a->valueText().isNotEmpty();
+    check (explained, "every control has a name, an explanation and can be reached from the keyboard");
+
+    auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const auto drag = [&] (juce::Component& c, float from, float to, int modifiers)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        const juce::Point<float> start ((float) c.getWidth() * 0.5f, from), end ((float) c.getWidth() * 0.5f, to);
+        const auto event = [&] (juce::Point<float> p, bool moved)
+        {
+            return juce::MouseEvent (source, p, juce::ModifierKeys (modifiers | juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c, now, start, now, 1, moved);
+        };
+        c.mouseDown (event (start, false));
+        c.mouseDrag (event (end, true));
+        c.mouseUp (event (end, true));
+    };
+
+    auto& mix = knob ("Reverb mix");
+    r.set ("rvMix", 0.2f);
+    drag (mix, 60.0f, 38.0f, 0);
+    const float coarse = r.synth.value ("rvMix") - 0.2f;
+    r.set ("rvMix", 0.2f);
+    drag (mix, 60.0f, 38.0f, juce::ModifierKeys::shiftModifier);
+    const float fine = r.synth.value ("rvMix") - 0.2f;
+    check (std::abs (coarse - 0.1f) < 0.005f && std::abs (fine - 0.01f) < 0.002f, "22 pixels up is " + juce::String (coarse * 100.0f, 1) + "%, with Shift " + juce::String (fine * 100.0f, 1) + "%");
+    r.synth.undo();
+    check (std::abs (r.synth.value ("rvMix") - 0.2f) < 0.001f, "and Undo takes a drag back");
+
+    auto& cutoff = knob ("Cutoff");
+    r.set ("cutoff", 700.0f);
+    cutoff.keyPressed (juce::KeyPress (juce::KeyPress::upKey));
+    check (r.synth.value ("cutoff") > 750.0f && r.synth.value ("cutoff") < 850.0f, "arrow keys turn a knob");
+
+    cutoff.keyPressed (juce::KeyPress (juce::KeyPress::returnKey));
+    std::vector<juce::TextEditor*> boxes;
+    collect (cutoff, boxes);
+    if (boxes.size() == 1)
+    {
+        boxes[0]->setText ("1.2 kHz");
+        boxes[0]->onReturnKey();
+    }
+    boxes.clear();
+    collect (cutoff, boxes);
+    check (std::abs (r.synth.value ("cutoff") - 1200.0f) < 2.0f && boxes.empty(), "a typed value is used (" + juce::String (r.synth.value ("cutoff"), 0) + " Hz)");
+
+    // Presets: factory and your own in one row
+    if (DimmaProcessor::userPresets().isEmpty())
+    {
+        const auto file = DimmaProcessor::presetFolder().getChildFile ("Zz test.dimma");
+        r.synth.savePresetFile (file);
+        r.synth.loadFactoryPreset (0);
+        r.synth.stepPreset (-1);
+        const bool wentToMine = r.synth.presetName() == "Zz test" && ! r.synth.isModified();
+        r.synth.stepPreset (1);
+        check (wentToMine && r.synth.presetName() == "Vinga", "the arrows reach your own presets too");
+        file.deleteFile();
+        if (DimmaProcessor::presetFolder().getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0)
+            DimmaProcessor::presetFolder().deleteFile();
+    }
+}
+
 void testPresets()
 {
     std::cout << "Presets\n";
     bool idsOk = true, clean = true;
-    float quietest = 100.0f, loudest = -100.0f;
+    float quietest = 100.0f, loudest = -100.0f, hottest = 0.0f;
     Rig ids;
     for (const auto& preset : factoryPresets())
         for (const auto& v : preset.values)
@@ -461,10 +926,12 @@ void testPresets()
         const auto out = r.run (6.0, { { 0.0, 45, 100 } });
         const float level = loudness (out, 48000.0);
         clean = clean && allFinite (out);
+        hottest = juce::jmax (hottest, r.synth.engine.peakBeforeLimiter());
         quietest = juce::jmin (quietest, level);
         loudest = juce::jmax (loudest, level);
     }
-    check (clean, "none clips");
+    check (clean, "none goes over full scale");
+    check (hottest < 1.0f, "and none leans on the limiter (highest peak into it " + juce::String (hottest, 2) + ")");
     check (loudest - quietest < 7.0f && loudest < -8.0f, "levels sit close together (" + juce::String (quietest, 1) + " to " + juce::String (loudest, 1) + " dB)");
 }
 
@@ -543,7 +1010,7 @@ int shot (const juce::File& file)
         void timerCallback() override
         {
             rig.run (0.02, {});
-            if (++ticks == 78) // step 13 of Dotted has just been struck
+            if (++ticks == 76)
                 juce::MessageManager::getInstance()->stopDispatchLoop();
         }
         Rig& rig;
@@ -573,14 +1040,14 @@ int main (int argc, char** argv)
     if (args.size() == 2 && args[0] == "shot")
         return shot (juce::File::getCurrentWorkingDirectory().getChildFile (args[1]));
 
-    testPatterns();
-    testTiming();
-    testChords();
-    testTriggerAndSilence();
-    testDelayTime();
-    testState();
-    testPresets();
-    testAbuse();
+    const std::pair<const char*, void (*)()> groups[] = {
+        { "patterns", testPatterns }, { "timing", testTiming },   { "chords", testChords },     { "playing", testTriggerAndSilence },
+        { "person", testPlayingLikeAPerson }, { "bypass", testBypass }, { "delay", testDelayTime }, { "even", testEvenness },
+        { "sound", testSound },       { "state", testState },     { "host", testHostAndHistory }, { "editor", testEditor },
+        { "presets", testPresets },   { "abuse", testAbuse } };
+    for (auto& [name, run] : groups)
+        if (args.isEmpty() || args.contains (name))
+            run();
 
     std::cout << (failures == 0 ? "\nAll good\n" : "\n" + juce::String (failures) + " failed\n");
     return failures == 0 ? 0 : 1;

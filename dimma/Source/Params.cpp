@@ -96,13 +96,13 @@ APVTS::ParameterLayout createParameterLayout()
     const StringArray waves { "Saw", "Square", "Pulse", "Triangle", "Sine", "Supersaw", "Organ", "Noise" };
 
     group ("rhythm", "Rhythm",
-        choice  ("pattern", "Pattern", patternNames, 1),
+        choice  ("pattern", "Pattern", patternNames, 50),
         choice  ("trigger", "Trigger", { "Pattern", "MIDI" }, 0),
-        choice  ("rate", "Step rate", names (stepRates), 3),
+        choice  ("rate", "Rhythm rate", names (stepRates), 3),
         percent ("swing", "Swing", 0.0f),
         percent ("gate", "Gate", 1.0f),
         percent ("accent", "Accent", 0.5f),
-        percent ("prob", "Probability", 1.0f),
+        percent ("prob", "Chance", 1.0f),
         std::make_unique<juce::AudioParameterFloat> (id ("tempo"), "Free tempo", juce::NormalisableRange<float> (60.0f, 200.0f, 0.1f), 122.0f,
             FloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (v, 1) + " BPM"; })
                              .withValueFromStringFunction (number)));
@@ -113,8 +113,8 @@ APVTS::ParameterLayout createParameterLayout()
         std::make_unique<juce::AudioParameterInt> (id ("octave"), "Octave", -2, 2, 0,
             IntAttributes().withStringFromValueFunction ([] (int v, int) { return v > 0 ? "+" + String (v) : String (v); })),
         std::make_unique<juce::AudioParameterBool> (id ("open"), "Open voicing", false),
-        duration ("attack", "Attack", 0.001f, 1.0f, 0.002f),
-        duration ("decay", "Decay", 0.05f, 10.0f, 1.2f));
+        duration ("attack", "Attack", 0.001f, 1.0f, 0.0015f),
+        duration ("decay", "Decay", 0.05f, 10.0f, 0.9f));
 
     group ("osc", "Oscillators",
         choice ("waveA", "A wave", waves, 0),
@@ -132,44 +132,49 @@ APVTS::ParameterLayout createParameterLayout()
             FloatAttributes()
                 .withStringFromValueFunction ([] (float v, int) { return String (juce::roundToInt (v * 100.0f)) + "%"; })
                 .withValueFromStringFunction ([] (const String& t) { return number (t) * 0.01f; })),
-        percent ("detune", "Detune", 0.25f),
+        percent ("detune", "Detune", 0.3f),
         percent ("sub", "Sub", 0.0f));
 
     group ("filter", "Filter",
         choice    ("fltMode", "Filter mode", { "Lowpass", "Bandpass", "Highpass" }, 0),
-        frequency ("cutoff", "Cutoff", 40.0f, 16000.0f, 700.0f),
-        percent   ("reso", "Resonance", 0.25f),
-        percent   ("fltEnv", "Filter envelope", 0.4f),
-        slowRate  ("lfoRate", "Filter LFO rate", 12.0f, 0.12f),
-        percent   ("lfoDepth", "Filter LFO depth", 0.15f));
+        frequency ("cutoff", "Cutoff", 40.0f, 16000.0f, 850.0f),
+        percent   ("reso", "Resonance", 0.32f),
+        percent   ("fltEnv", "Filter envelope", 0.5f),
+        slowRate  ("lfoRate", "Filter LFO rate", 12.0f, 0.08f),
+        percent   ("lfoDepth", "Filter LFO depth", 0.2f));
 
     group ("dist", "Distortion",
         choice    ("distType", "Distortion type", { "Tape", "Tube", "Fuzz", "Crush" }, 0),
-        percent   ("drive", "Drive", 0.3f),
-        frequency ("distTone", "Distortion tone", 400.0f, 16000.0f, 6000.0f),
-        percent   ("distMix", "Distortion mix", 0.4f));
+        percent   ("drive", "Drive", 0.35f),
+        frequency ("distTone", "Distortion tone", 400.0f, 16000.0f, 8000.0f),
+        percent   ("distMix", "Distortion mix", 0.5f));
 
     group ("phaser", "Phaser",
-        slowRate ("phRate", "Phaser rate", 8.0f, 0.15f),
-        percent  ("phDepth", "Phaser depth", 0.6f),
-        percent  ("phFb", "Phaser feedback", 0.4f),
-        percent  ("phMix", "Phaser mix", 0.2f));
+        slowRate ("phRate", "Phaser rate", 8.0f, 0.22f),
+        percent  ("phDepth", "Phaser depth", 0.7f),
+        percent  ("phFb", "Phaser feedback", 0.3f),
+        percent  ("phMix", "Phaser mix", 0.25f));
 
     group ("delay", "Delay",
         choice    ("dlTime", "Delay time", names (delayTimes), 7),
-        percent   ("dlFb", "Delay feedback", 0.55f, 1.1f),
-        frequency ("dlTone", "Delay tone", 300.0f, 12000.0f, 2500.0f),
-        percent   ("dlWow", "Delay wow", 0.2f),
-        percent   ("dlPing", "Delay ping-pong", 0.6f),
-        percent   ("dlMix", "Delay mix", 0.35f));
+        percent   ("dlFb", "Delay feedback", 0.62f, 1.1f),
+        frequency ("dlTone", "Delay tone", 300.0f, 12000.0f, 3200.0f),
+        percent   ("dlWow", "Delay wow", 0.3f),
+        percent   ("dlPing", "Delay ping-pong", 0.5f),
+        percent   ("dlMix", "Delay mix", 0.38f));
 
     group ("reverb", "Reverb",
-        percent   ("rvSize", "Reverb size", 0.6f),
-        duration  ("rvDecay", "Reverb decay", 0.3f, 20.0f, 3.5f),
-        frequency ("rvDamp", "Reverb damping", 800.0f, 16000.0f, 4500.0f),
-        percent   ("rvMix", "Reverb mix", 0.25f));
+        percent   ("rvSize", "Reverb size", 0.65f),
+        duration  ("rvDecay", "Reverb decay", 0.3f, 20.0f, 3.2f),
+        frequency ("rvDamp", "Reverb damping", 800.0f, 16000.0f, 6000.0f),
+        percent   ("rvMix", "Reverb mix", 0.22f));
 
     group ("output", "Output",
+        std::make_unique<juce::AudioParameterFloat> (id ("lowCut"), "Low cut", logarithmic (20.0f, 600.0f), 45.0f,
+            FloatAttributes()
+                .withStringFromValueFunction ([] (float v, int) { return v <= 20.5f ? String ("Off") : String (juce::roundToInt (v)) + " Hz"; })
+                .withValueFromStringFunction ([] (const String& t) { return t.equalsIgnoreCase ("off") ? 20.0f : number (t); })),
+        percent ("width", "Width", 1.0f, 1.5f),
         percent ("dust", "Dust", 0.0f),
         std::make_unique<juce::AudioParameterFloat> (id ("volume"), "Volume", skewed (-60.0f, 6.0f, -12.0f), -3.0f,
             FloatAttributes()

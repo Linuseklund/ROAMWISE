@@ -8,7 +8,7 @@ using dsp::lerp;
 
 namespace
 {
-constexpr float outputGain = 2.4f; // brings a typical chord up to a sensible track level
+constexpr float outputGain = 3.75f; // brings a typical chord up to a sensible track level
 
 constexpr std::array<float, 7> superSpread { -0.0440f, -0.0251f, -0.0078f, 0.0f, 0.0080f, 0.0249f, 0.0430f };
 
@@ -50,7 +50,8 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     const float controlRate = sr / (float) controlInterval;
     for (auto* s : { &cutoff, &subLevel, &mixAB, &fmAmount })
         s->prepare (controlRate, 12.0f);
-    volume.prepare (sr, 15.0f);
+    for (auto* s : { &volume, &lowCut, &width })
+        s->prepare (sr, 15.0f);
     dcCoeff = dsp::onePoleCoeff (8.0f, sr);
 
     distortion.prepare (sr * (float) (1 << stages));
@@ -79,10 +80,21 @@ void Engine::reset()
     phaser.reset();
     delay.reset();
     reverb.reset();
-    dc[0] = dc[1] = 0.0f;
+    restartMovement();
+    dc[0] = dc[1] = cut1[0] = cut1[1] = cut2[0] = cut2[1] = 0.0f;
+    limiterInput = 0.0f;
+    silenceRequested = false;
+    bypassed = false;
 
+    rng = {};
+    now = 0;
+    ageCounter = 0;
     controlCountdown = 0;
-    lfoPhase = 0;
+    lastPeak = 0.0f;
+    groupRoot = -1;
+    groupPending = false;
+    samplesSinceGroup = 1 << 28;
+    freeRunning = false;
     wasPlaying = false;
     freePpq = expectedPpq = 0;
     nextStep = 0;
@@ -103,9 +115,65 @@ void Engine::snapToTargets()
                      &distortion.drive, &distortion.mix, &distortion.tone,
                      &phaser.depth, &phaser.feedback, &phaser.mix,
                      &delay.time, &delay.feedback, &delay.tone, &delay.wow, &delay.ping, &delay.mix,
-                     &reverb.size, &reverb.mix, &dust.amount })
+                     &reverb.size, &reverb.mix, &dust.amount, &lowCut, &width })
         s->snap();
     settled = true;
+}
+
+void Engine::restartMovement()
+{
+    lfoPhase = 0.0f;
+    phaser.restartLfo();
+    delay.restartWow();
+    reverb.restartWobble();
+}
+
+void Engine::clearTails()
+{
+    if (oversampler != nullptr)
+        oversampler->reset();
+    distortion.reset();
+    phaser.reset();
+    delay.reset();
+    reverb.reset();
+    dc[0] = dc[1] = cut1[0] = cut1[1] = cut2[0] = cut2[1] = 0.0f;
+}
+
+void Engine::processBypassed (const EngineParams& params, const Transport& transport, const juce::MidiBuffer& midi,
+                              float* left, float* right, int numSamples)
+{
+    if (! bypassed)
+    {
+        process (params, transport, midi, left, right, numSamples);
+        const int fade = juce::jmin (numSamples, (int) (0.01f * sr));
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float g = i < fade ? 1.0f - (float) i / (float) fade : 0.0f;
+            left[i] *= g;
+            right[i] *= g;
+        }
+        for (auto& h : hits)
+            h.active = false;
+        clearTails();
+        bypassed = numSamples > 0;
+    }
+    else
+    {
+        for (const auto event : midi)
+            handleMidi (event.getMessage(), 0);
+        for (auto& h : hits)
+            h.active = false;
+        std::fill (left, left + numSamples, 0.0f);
+        std::fill (right, right + numSamples, 0.0f);
+    }
+
+    // Nothing that arrived meanwhile should go off when we come back.
+    groupPending = false;
+    pendingStrike = -1;
+    wasPlaying = false;
+    freeRunning = false;
+    displayStep = displayRoot = -1;
+    displayNotesLow = displayNotesHigh = 0;
 }
 
 //==============================================================================
@@ -158,8 +226,17 @@ void Engine::process (const EngineParams& params, const Transport& transport, co
     reverb.decaySeconds   = p.reverbDecay;
     reverb.dampHz         = p.reverbDamp;
     dust.amount.target    = p.dust;
+    lowCut.target         = p.lowCut;
+    width.target          = p.width;
     if (! settled)
         snapToTargets();
+    bypassed = false;
+
+    if (silenceRequested.exchange (false))
+    {
+        chokeAll (0.01f);
+        clearTails();
+    }
 
     // Where are we in the pattern?
     const bool gridChanged = ! juce::exactlyEqual (lastStepBeats, p.stepBeats)
@@ -169,6 +246,11 @@ void Engine::process (const EngineParams& params, const Transport& transport, co
 
     if (transport.playing)
     {
+        // Start every take from the same place, so a bounce matches what was heard.
+        // Not while something is still ringing, since that would be heard as a jump.
+        if (! wasPlaying && lastPeak < 0.0003f)
+            restartMovement();
+        freeRunning = false;
         blockPpq = transport.ppq;
         const bool jumped = ! wasPlaying || std::abs (blockPpq - expectedPpq) > juce::jmax (1.0e-4, 8.0 * ppqPerSample);
         if (jumped)
@@ -181,6 +263,7 @@ void Engine::process (const EngineParams& params, const Transport& transport, co
     }
     else
     {
+        // Pressing stop with a key down does not start a new pattern; the next key does.
         if (wasPlaying)
             freePpq = 0.0;
         blockPpq = freePpq;
@@ -206,6 +289,9 @@ void Engine::process (const EngineParams& params, const Transport& transport, co
             handleMidi ((*event).getMessage(), pos);
             ++event;
         }
+
+        if (groupPending)
+            strikeKeys();
 
         int stepAt = numSamples;
         for (;;)
@@ -239,9 +325,17 @@ void Engine::process (const EngineParams& params, const Transport& transport, co
         if (pendingStrike > 0)
             pendingStrike -= count;
         samplesSinceStep = juce::jmin (samplesSinceStep + count, 1 << 28);
+        samplesSinceGroup = juce::jmin (samplesSinceGroup + count, 1 << 28);
+        now += count;
         pos = end;
     }
 
+    // An empty block can still carry notes.
+    for (; event != midi.end(); ++event)
+        handleMidi ((*event).getMessage(), 0);
+
+    if (numSamples > 0)
+        lastPeak = juce::FloatVectorOperations::findMaximum (left, numSamples) - juce::FloatVectorOperations::findMinimum (left, numSamples);
     expectedPpq = blockPpq + (double) numSamples * ppqPerSample;
     if (! transport.playing)
         freePpq = expectedPpq;
@@ -255,7 +349,7 @@ void Engine::process (const EngineParams& params, const Transport& transport, co
         if (numHeld == 0)
             displayRoot = -1;
     }
-    if (p.midiTrigger || (! transport.playing && numHeld == 0))
+    if (p.midiTrigger || (! transport.playing && ! freeRunning))
         displayStep = -1;
 }
 
@@ -284,12 +378,10 @@ void Engine::handleMidi (const juce::MidiMessage& m, int samplePos)
         for (int n = 0; n < 128; ++n)
             releaseKey (n);
         if (m.isAllSoundOff())
-            for (auto& h : hits)
-                if (h.active)
-                {
-                    h.stage = Stage::release;
-                    h.releaseCoeff = dsp::decayCoeff (0.01f, sr);
-                }
+        {
+            chokeAll (0.01f);
+            clearTails();
+        }
     }
 }
 
@@ -300,27 +392,38 @@ void Engine::noteOn (int note, int vel, int samplePos)
         ++numHeld;
     velocity[(size_t) note] = juce::jmax (1, vel);
     keyDown[(size_t) note] = true;
-    lastVelocity = vel;
+    pressedAt[(size_t) note] = now;
 
     const bool thru = p.chordType == thruChord;
     const int  settle = thru ? (int) (0.003f * sr) : 0; // wait for the rest of a played chord
 
     if (p.midiTrigger)
     {
-        Chord chord;
         if (thru)
+        {
+            Chord chord;
             chord.add (note + 12 * p.octave);
-        else
-            chord = buildChord (p.chordType, p.inversion, p.open, p.octave, note);
+            strike (0.35f + 0.65f * (float) vel / 127.0f, vel >= 112 ? 1.0f + 0.4f * p.accent : 1.0f, chord, chord.notes[0], note, -1);
+            publishChord (heldChord(), lowestKey());
+            return;
+        }
 
-        strike (0.35f + 0.65f * (float) vel / 127.0f, vel >= 112 ? 1.0f + 0.4f * p.accent : 1.0f, chord, note, -1);
-        publishChord (chord, thru ? lowestKey() : note);
+        // Keys that land together are one chord with the lowest as its root.
+        const bool together = (float) samplesSinceGroup < 0.030f * sr && groupRoot >= 0;
+        if (! together)
+            samplesSinceGroup = 0;
+        if (! together || note < groupRoot)
+        {
+            groupRoot = note;
+            groupVelocity = vel;
+            groupPending = true;
+        }
         return;
     }
 
-    if (! wasPlaying && first)
+    if (! wasPlaying && (first || ! freeRunning))
     {
-        // No transport to follow: the pattern starts with the key.
+        freeRunning = true;        // No transport to follow: the pattern starts with the key.
         blockPpq = -(double) (samplePos + settle) * ppqPerSample;
         nextStep = 0;
         samplesSinceStep = 1 << 28;
@@ -331,10 +434,22 @@ void Engine::noteOn (int note, int vel, int samplePos)
     if (lastStepLevel != stepOff)
     {
         const bool missed  = ! lastStepStruck && (float) samplesSinceStep < 0.040f * sr;
-        const bool changed = lastStepStruck && (float) samplesSinceStep < 0.012f * sr && ! (heldChord() == lastChord);
+        const bool changed = lastStepStruck && (float) samplesSinceStep < 0.030f * sr && ! (heldChord() == lastChord);
         if (missed || changed)
             pendingStrike = settle;
     }
+}
+
+void Engine::strikeKeys()
+{
+    groupPending = false;
+    if (velocity[(size_t) groupRoot] == 0)
+        return;
+    const auto chord = buildChord (p.chordType, p.inversion, p.open, p.octave, groupRoot);
+    chokeAll (0.02f);
+    strike (0.35f + 0.65f * (float) groupVelocity / 127.0f, groupVelocity >= 112 ? 1.0f + 0.4f * p.accent : 1.0f,
+            chord, groupRoot + 12 * p.octave, groupRoot, -1);
+    publishChord (chord, groupRoot);
 }
 
 void Engine::noteOff (int note)
@@ -359,6 +474,26 @@ void Engine::releaseKey (int note)
             h.stage = Stage::release;
             h.releaseCoeff = dsp::decayCoeff (0.16f, sr);
         }
+
+    if (numHeld == 0)
+        freeRunning = false;
+
+    // Played legato, the old key is often let go just after the beat. If it was
+    // still the root when the step struck, strike again with the right one.
+    // Letting go of a chord that has been held a while is not that.
+    else if (! p.midiTrigger && lastStepStruck && (float) samplesSinceStep < 0.045f * sr && anyKeyIsNew() && ! (heldChord() == lastChord))
+        pendingStrike = 0;
+}
+
+void Engine::chokeAll (float seconds)
+{
+    const float coeff = dsp::decayCoeff (seconds, sr);
+    for (auto& h : hits)
+        if (h.active)
+        {
+            h.releaseCoeff = h.stage == Stage::release ? juce::jmin (h.releaseCoeff, coeff) : coeff;
+            h.stage = Stage::release;
+        }
 }
 
 int Engine::lowestKey() const
@@ -367,6 +502,14 @@ int Engine::lowestKey() const
         if (velocity[(size_t) n] > 0)
             return n;
     return -1;
+}
+
+bool Engine::anyKeyIsNew() const
+{
+    for (size_t n = 0; n < 128; ++n)
+        if (velocity[n] > 0 && (float) (now - pressedAt[n]) < 0.12f * sr)
+            return true;
+    return false;
 }
 
 Chord Engine::heldChord() const
@@ -405,7 +548,15 @@ void Engine::fireStep (int64_t step)
     lastStepLevel = p.steps[(size_t) index];
     pendingStrike = -1;
 
-    if (p.midiTrigger)
+    // With a transport, chance and phase depend only on the place in the song.
+    if (wasPlaying)
+    {
+        rng.state = (uint32_t) ((uint64_t) (step + 1000003) * 0x9E3779B97F4A7C15ull >> 32) | 1u;
+        rng.next();
+        rng.next();
+    }
+
+    if (p.midiTrigger || ! (wasPlaying || freeRunning))
         lastStepLevel = stepOff;
     if (lastStepLevel != stepOff && p.probability < 0.999f && rng.unipolar() >= p.probability)
         lastStepLevel = stepOff;
@@ -420,13 +571,9 @@ void Engine::strikePattern (int stepLevel)
     if (stepLevel == stepOff || chord.count == 0)
         return;
 
-    // The new strike takes over from whatever is still ringing.
-    for (auto& h : hits)
-        if (h.active)
-        {
-            h.stage = Stage::release;
-            h.releaseCoeff = juce::jmin (h.releaseCoeff > 0.0f ? h.releaseCoeff : 1.0f, dsp::decayCoeff (0.035f, sr));
-        }
+    // The new strike takes over from whatever is still ringing; a correction
+    // has to get the wrong chord out of the way faster.
+    chokeAll (lastStepStruck ? 0.008f : 0.035f);
 
     const float normal = 1.0f - 0.55f * p.accent;
     float level = normal, brightness = 1.0f;
@@ -439,13 +586,13 @@ void Engine::strikePattern (int stepLevel)
     const int stepSamples = (int) (p.stepBeats / ppqPerSample);
     const int gate = p.gate > 0.995f ? -1 : juce::jmax (64, (int) (p.gate * (float) stepSamples));
 
-    strike (level, brightness, chord, -1, gate);
+    strike (level, brightness, chord, root + 12 * p.octave, -1, gate);
     publishChord (chord, root);
     lastChord = chord;
     lastStepStruck = true;
 }
 
-void Engine::strike (float level, float accent, const Chord& chord, int midiNote, int gateSamples)
+void Engine::strike (float level, float accent, const Chord& chord, int subNote, int midiNote, int gateSamples)
 {
     // A free slot, else the oldest one already fading, else the oldest.
     Hit* hit = nullptr;
@@ -467,19 +614,29 @@ void Engine::strike (float level, float accent, const Chord& chord, int midiNote
     h.midiNote = midiNote;
     h.gateSamples = gateSamples;
     h.numNotes = chord.count;
-    h.subRatio = noteToHz (chord.notes[0] - 12) / sr;
+    h.subRatio = noteToHz (subNote - 12) / sr;
+    const float side = (rng.next() & 0x10000u) != 0 ? 0.22f : -0.22f; // a new side for every strike
 
     for (int i = 0; i < chord.count; ++i)
     {
         auto& n = h.notes[(size_t) i];
-        const float drift = std::exp2 (rng.bipolar() * 1.3f / 1200.0f);
-        n.ratioA = juce::jmin (0.45f, noteToHz (chord.notes[(size_t) i]) * drift / sr);
-        n.ratioB = noteToHz (chord.notes[(size_t) i]) * std::exp2 (rng.bipolar() * 1.3f / 1200.0f) / sr;
-        n.phaseA[0] = n.phaseA[1] = rng.unipolar();
-        n.phaseB[0] = n.phaseB[1] = rng.unipolar();
-        for (auto& s : n.superA) s = rng.unipolar();
-        for (auto& s : n.superB) s = rng.unipolar();
-        n.pan = i == 0 ? 0.0f : ((i & 1) != 0 ? -0.22f : 0.22f);
+        const float drift = rng.bipolar() * 1.3f;
+        n.ratioA = noteToHz (chord.notes[(size_t) i]) * std::exp2 (drift / 1200.0f) / sr;
+        n.ratioB = noteToHz (chord.notes[(size_t) i]) * std::exp2 ((drift + rng.bipolar() * 0.4f) / 1200.0f) / sr;
+
+        // A and B start together. With unrelated phases they would cancel at
+        // random and the bass would come and go from strike to strike.
+        n.phaseA[0] = n.phaseA[1] = i == 0 ? 0.0f : rng.unipolar();
+        n.phaseB[0] = n.phaseB[1] = frac (n.phaseA[0] + 1.0f + rng.bipolar() * 0.04f);
+        for (size_t k = 0; k < 7; ++k)
+        {
+            n.superA[k] = k == 3 ? n.phaseA[0] : rng.unipolar();
+            n.superB[k] = k == 3 ? n.phaseB[0] : rng.unipolar();
+        }
+        n.noise.state = rng.next() | 1u;
+
+        // Root in the middle, the rest in pairs either side.
+        n.pan = i == 0 || (i == chord.count - 1 && (i & 1) != 0) ? 0.0f : ((i & 1) != 0 ? side : -side);
     }
 }
 
@@ -509,9 +666,13 @@ void Engine::renderVoices (int start, int count)
 
 void Engine::renderHit (Hit& h, float* left, float* right, int count)
 {
-    float bufL[controlInterval] {}, bufR[controlInterval] {};
+    float bufL[controlInterval * 4] {}, bufR[controlInterval * 4] {};
 
+    // Frequency modulation makes far more overtones than the plain waves do,
+    // so the oscillators run at four times the rate while it is on.
     const float fm = fmAmount.value;
+    const int   over = fm > 0.00001f ? 4 : 1;
+    const float perSample = pitchBend / (float) over;
     const float gainA = dsp::sin01 (0.25f + 0.25f * mixAB.value), gainB = dsp::sin01 (0.25f * mixAB.value);
     const float cents = p.detune * p.detune * 18.0f + p.detune * 6.0f;
     const float spread[2] = { std::exp2 (-cents / 1200.0f), std::exp2 (cents / 1200.0f) };
@@ -523,11 +684,11 @@ void Engine::renderHit (Hit& h, float* left, float* right, int count)
     for (int k = 0; k < h.numNotes; ++k)
     {
         auto& n = h.notes[(size_t) k];
-        const float baseA = juce::jmin (0.45f, n.ratioA * pitchBend);
-        const float baseB = juce::jmin (0.45f, n.ratioB * pitchBend * tuneB);
+        const float baseA = juce::jmin (0.45f, n.ratioA * perSample);
+        const float baseB = juce::jmin (0.45f, n.ratioB * perSample * tuneB);
         const float panL = noteGain * (1.0f - n.pan), panR = noteGain * (1.0f + n.pan);
 
-        for (int i = 0; i < count; ++i)
+        for (int i = 0; i < count * over; ++i)
         {
             float b[2] {}, a[2] {};
 
@@ -540,7 +701,7 @@ void Engine::renderHit (Hit& h, float* left, float* right, int count)
                     {
                         const float inc = baseB * spread[1 - c]; // opposite way to A
                         n.phaseB[c] = frac (n.phaseB[c] + inc);
-                        b[c] = dsp::oscillator (p.waveB, n.phaseB[c], inc, p.pulseWidth, rng);
+                        b[c] = dsp::oscillator (p.waveB, n.phaseB[c], inc, p.pulseWidth, n.noise);
                     }
             }
 
@@ -557,13 +718,20 @@ void Engine::renderHit (Hit& h, float* left, float* right, int count)
                     const float dt  = clamp (std::abs (inc + mod - n.lastMod[c]), 1.0e-6f, 0.5f);
                     n.lastMod[c] = mod;
                     n.phaseA[c] = frac (n.phaseA[c] + inc);
-                    a[c] = dsp::oscillator (p.waveA, frac (n.phaseA[c] + mod), dt, p.pulseWidth, rng);
+                    a[c] = dsp::oscillator (p.waveA, frac (n.phaseA[c] + mod), dt, p.pulseWidth, n.noise);
                 }
 
             bufL[i] += panL * (a[0] * gainA + b[0] * gainB);
             bufR[i] += panR * (a[1] * gainA + b[1] * gainB);
         }
     }
+
+    for (int stage = 0, n = count * over / 2; n >= count; ++stage, n /= 2)
+        for (int i = 0; i < n; ++i)
+        {
+            bufL[i] = h.halfBand[stage][0].process (bufL[2 * i], bufL[2 * i + 1]);
+            bufR[i] = h.halfBand[stage][1].process (bufR[2 * i], bufR[2 * i + 1]);
+        }
 
     // Filter cutoff: knob, strike envelope and LFO, gliding between control ticks.
     const float octaves = cutoff.value + p.filterEnv * h.fenv * h.accent * 4.5f
@@ -626,14 +794,29 @@ void Engine::renderEffects (float* left, float* right, int count)
     reverb.process (left, right, count);
     dust.process (left, right, count, numHeld > 0);
 
+    const float cutCoeff = dsp::onePoleCoeff (lowCut.value, sr);
+
     for (int i = 0; i < count; ++i)
     {
+        lowCut.next();
         const float g = volume.next() * outputGain;
+        const float mid = 0.5f * (left[i] + right[i]), side = 0.5f * (left[i] - right[i]) * width.next();
+        const float in[2] = { mid + side, mid - side };
+
         for (int c = 0; c < 2; ++c)
         {
-            float x = io[c][i] * g;
+            float x = in[c] * g;
             dc[c] += dcCoeff * (x - dc[c]);
-            io[c][i] = dsp::softLimit (x - dc[c]);
+            x -= dc[c];
+            if (p.lowCut > 20.5f)
+            {
+                cut1[c] += cutCoeff * (x - cut1[c]);
+                x -= cut1[c];
+                cut2[c] += cutCoeff * (x - cut2[c]);
+                x -= cut2[c];
+            }
+            limiterInput = juce::jmax (limiterInput, std::abs (x));
+            io[c][i] = dsp::softLimit (x);
         }
     }
 }

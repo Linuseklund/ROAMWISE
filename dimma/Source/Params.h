@@ -26,4 +26,40 @@ enum class Module { rhythm, chord, oscillators, filter, distortion, phaser, dela
 using APVTS = juce::AudioProcessorValueTreeState;
 
 APVTS::ParameterLayout createParameterLayout();
+
+// One line per parameter id. Used wherever all of them are handled at once.
+#define DIMMA_PARAMETERS(X) \
+    X (pattern) X (trigger) X (rate) X (swing) X (gate) X (accent) X (prob) X (tempo) \
+    X (chord) X (inversion) X (octave) X (open) X (attack) X (decay) \
+    X (waveA) X (waveB) X (tuneB) X (mixAB) X (fm) X (pw) X (detune) X (sub) \
+    X (fltMode) X (cutoff) X (reso) X (fltEnv) X (lfoRate) X (lfoDepth) \
+    X (distType) X (drive) X (distTone) X (distMix) \
+    X (phRate) X (phDepth) X (phFb) X (phMix) \
+    X (dlTime) X (dlFb) X (dlTone) X (dlWow) X (dlPing) X (dlMix) \
+    X (rvSize) X (rvDecay) X (rvDamp) X (rvMix) \
+    X (lowCut) X (width) X (dust) X (volume)
+
+// A complete set of values in real units.
+struct Values
+{
+   #define X(name) float name = 0.0f;
+    DIMMA_PARAMETERS (X)
+   #undef X
+
+    float* find (const juce::String& id)
+    {
+       #define X(name) if (id == #name) return &name;
+        DIMMA_PARAMETERS (X)
+       #undef X
+        return nullptr;
+    }
+
+    template <typename Visitor>
+    void visit (Visitor&& v) const
+    {
+       #define X(name) v (#name, name);
+        DIMMA_PARAMETERS (X)
+       #undef X
+    }
+};
 } // namespace dimma

@@ -8,30 +8,26 @@ namespace dimma
 namespace
 {
 const juce::Identifier stateType { "DIMMA" }, stepsProperty { "steps" }, programProperty { "program" },
-    nameProperty { "presetName" }, aboutProperty { "presetAbout" }, widthProperty { "editorWidth" };
+    nameProperty { "presetName" }, aboutProperty { "presetAbout" }, widthProperty { "editorWidth" }, modifiedProperty { "modified" };
+
+const char* const yourPreset = "your preset";
+
+juce::String utf8 (const char* text) { return juce::String::fromUTF8 (text); }
 }
 
 DimmaProcessor::DimmaProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, stateType, createParameterLayout())
 {
-#define DIMMA_RAW(name) raw.name = raw.get (apvts, #name);
-    DIMMA_RAW (pattern) DIMMA_RAW (trigger) DIMMA_RAW (rate) DIMMA_RAW (swing) DIMMA_RAW (gate) DIMMA_RAW (accent) DIMMA_RAW (prob) DIMMA_RAW (tempo)
-    DIMMA_RAW (chord) DIMMA_RAW (inversion) DIMMA_RAW (octave) DIMMA_RAW (open) DIMMA_RAW (attack) DIMMA_RAW (decay)
-    DIMMA_RAW (waveA) DIMMA_RAW (waveB) DIMMA_RAW (tuneB) DIMMA_RAW (mixAB) DIMMA_RAW (fm) DIMMA_RAW (pw) DIMMA_RAW (detune) DIMMA_RAW (sub)
-    DIMMA_RAW (fltMode) DIMMA_RAW (cutoff) DIMMA_RAW (reso) DIMMA_RAW (fltEnv) DIMMA_RAW (lfoRate) DIMMA_RAW (lfoDepth)
-    DIMMA_RAW (distType) DIMMA_RAW (drive) DIMMA_RAW (distTone) DIMMA_RAW (distMix)
-    DIMMA_RAW (phRate) DIMMA_RAW (phDepth) DIMMA_RAW (phFb) DIMMA_RAW (phMix)
-    DIMMA_RAW (dlTime) DIMMA_RAW (dlFb) DIMMA_RAW (dlTone) DIMMA_RAW (dlWow) DIMMA_RAW (dlPing) DIMMA_RAW (dlMix)
-    DIMMA_RAW (rvSize) DIMMA_RAW (rvDecay) DIMMA_RAW (rvDamp) DIMMA_RAW (rvMix) DIMMA_RAW (dust) DIMMA_RAW (volume)
-#undef DIMMA_RAW
+   #define X(id) raw.id = apvts.getRawParameterValue (#id); jassert (raw.id != nullptr);
+    DIMMA_PARAMETERS (X)
+   #undef X
+    jassert (getParameters().size() == 50);
 
-    const auto first = factorySteps (1);
-    for (size_t i = 0; i < numSteps; ++i)
-        userSteps[i] = first[i];
-
-    presetName  = juce::String::fromUTF8 (factoryPresets()[0].name);
-    presetAbout = juce::String::fromUTF8 (factoryPresets()[0].about);
+    setUserSteps (factorySteps (patternIndex()));
+    name  = utf8 (factoryPresets()[0].name);
+    about = utf8 (factoryPresets()[0].about);
+    markClean();
 }
 
 bool DimmaProcessor::isBusesLayoutSupported (const BusesLayout& layout) const
@@ -45,75 +41,79 @@ void DimmaProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     setLatencySamples (engine.latencySamples());
 }
 
-EngineParams DimmaProcessor::collectParams() const
+EngineParams DimmaProcessor::toEngine (const Values& v, const Steps& own)
 {
-    const auto f = [] (const std::atomic<float>* v) { return v->load (std::memory_order_relaxed); };
-    const auto i = [] (const std::atomic<float>* v) { return juce::roundToInt (v->load (std::memory_order_relaxed)); };
+    const auto index = [] (float x, size_t size) { return (size_t) juce::jlimit (0, (int) size - 1, juce::roundToInt (x)); };
+    const auto whole = [] (float x) { return juce::roundToInt (x); };
 
     EngineParams p;
-    p.steps       = currentSteps();
-    p.stepBeats   = stepRates[(size_t) i (raw.rate)].beats;
-    p.swing       = f (raw.swing);
-    p.gate        = f (raw.gate);
-    p.accent      = f (raw.accent);
-    p.probability = f (raw.prob);
-    p.midiTrigger = i (raw.trigger) == 1;
+    const int pattern = whole (v.pattern);
+    p.steps       = pattern < userPattern ? factorySteps (pattern) : own;
+    p.stepBeats   = stepRates[index (v.rate, stepRates.size())].beats;
+    p.swing       = v.swing;
+    p.gate        = v.gate;
+    p.accent      = v.accent;
+    p.probability = v.prob;
+    p.midiTrigger = whole (v.trigger) == 1;
 
-    p.chordType = i (raw.chord);
-    p.inversion = i (raw.inversion);
-    p.octave    = i (raw.octave);
-    p.open      = f (raw.open) > 0.5f;
-    p.attack    = f (raw.attack);
-    p.decay     = f (raw.decay);
+    p.chordType = whole (v.chord);
+    p.inversion = whole (v.inversion);
+    p.octave    = whole (v.octave);
+    p.open      = v.open > 0.5f;
+    p.attack    = v.attack;
+    p.decay     = v.decay;
 
-    p.waveA = i (raw.waveA);
-    p.waveB = i (raw.waveB);
-    p.tuneB = i (raw.tuneB);
-    p.mixAB = f (raw.mixAB);
-    p.fm    = f (raw.fm);
-    p.pulseWidth = f (raw.pw);
-    p.detune = f (raw.detune);
-    p.sub    = f (raw.sub);
+    p.waveA = whole (v.waveA);
+    p.waveB = whole (v.waveB);
+    p.tuneB = whole (v.tuneB);
+    p.mixAB = v.mixAB;
+    p.fm    = v.fm;
+    p.pulseWidth = v.pw;
+    p.detune = v.detune;
+    p.sub    = v.sub;
 
-    p.filterMode = i (raw.fltMode);
-    p.cutoff     = f (raw.cutoff);
-    p.resonance  = f (raw.reso);
-    p.filterEnv  = f (raw.fltEnv);
-    p.lfoRate    = f (raw.lfoRate);
-    p.lfoDepth   = f (raw.lfoDepth);
+    p.filterMode = whole (v.fltMode);
+    p.cutoff     = v.cutoff;
+    p.resonance  = v.reso;
+    p.filterEnv  = v.fltEnv;
+    p.lfoRate    = v.lfoRate;
+    p.lfoDepth   = v.lfoDepth;
 
-    p.distType = i (raw.distType);
-    p.drive    = f (raw.drive);
-    p.distTone = f (raw.distTone);
-    p.distMix  = f (raw.distMix);
+    p.distType = whole (v.distType);
+    p.drive    = v.drive;
+    p.distTone = v.distTone;
+    p.distMix  = v.distMix;
 
-    p.phaserRate     = f (raw.phRate);
-    p.phaserDepth    = f (raw.phDepth);
-    p.phaserFeedback = f (raw.phFb);
-    p.phaserMix      = f (raw.phMix);
+    p.phaserRate     = v.phRate;
+    p.phaserDepth    = v.phDepth;
+    p.phaserFeedback = v.phFb;
+    p.phaserMix      = v.phMix;
 
-    p.delayBeats    = (float) delayTimes[(size_t) i (raw.dlTime)].beats;
-    p.delayFeedback = f (raw.dlFb);
-    p.delayTone     = f (raw.dlTone);
-    p.delayWow      = f (raw.dlWow);
-    p.delayPing     = f (raw.dlPing);
-    p.delayMix      = f (raw.dlMix);
+    p.delayBeats    = (float) delayTimes[index (v.dlTime, delayTimes.size())].beats;
+    p.delayFeedback = v.dlFb;
+    p.delayTone     = v.dlTone;
+    p.delayWow      = v.dlWow;
+    p.delayPing     = v.dlPing;
+    p.delayMix      = v.dlMix;
 
-    p.reverbSize  = 0.35f + (dsp::Reverb::maxSize - 0.35f) * f (raw.rvSize);
-    p.reverbDecay = f (raw.rvDecay);
-    p.reverbDamp  = f (raw.rvDamp);
-    p.reverbMix   = f (raw.rvMix);
+    constexpr float smallest = 0.6f; // any smaller and the reverb turns into a tuned box
+    p.reverbSize  = smallest + (dsp::Reverb::maxSize - smallest) * v.rvSize;
+    p.reverbDecay = v.rvDecay;
+    p.reverbDamp  = v.rvDamp;
+    p.reverbMix   = v.rvMix;
 
-    p.dust   = f (raw.dust);
-    p.volume = juce::Decibels::decibelsToGain (f (raw.volume), -59.9f);
+    p.lowCut = v.lowCut;
+    p.width  = v.width;
+    p.dust   = v.dust;
+    p.volume = juce::Decibels::decibelsToGain (v.volume, -59.9f);
     return p;
 }
 
-void DimmaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void DimmaProcessor::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, bool bypassed)
 {
     const juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
-    if (buffer.getNumChannels() < 2 || n == 0)
+    if (buffer.getNumChannels() < 2)
         return;
 
     keyboard.processNextMidiBuffer (midi, 0, n, true);
@@ -138,7 +138,11 @@ void DimmaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     displayBpm = (float) transport.bpm;
     hostHasTempo = hasTempo;
 
-    engine.process (collectParams(), transport, midi, buffer.getWritePointer (0), buffer.getWritePointer (1), n);
+    const auto params = toEngine (currentValues(), userStepsNow());
+    if (bypassed)
+        engine.processBypassed (params, transport, midi, buffer.getWritePointer (0), buffer.getWritePointer (1), n);
+    else
+        engine.process (params, transport, midi, buffer.getWritePointer (0), buffer.getWritePointer (1), n);
     midi.clear();
 
     const auto scope = analyserFifo.write (juce::jmin (n, analyserFifo.getFreeSpace()));
@@ -159,30 +163,108 @@ int DimmaProcessor::readAnalyser (float* dest, int maxSamples)
 }
 
 //==============================================================================
+Values DimmaProcessor::currentValues() const
+{
+    Values v;
+   #define X(id) v.id = raw.id->load (std::memory_order_relaxed);
+    DIMMA_PARAMETERS (X)
+   #undef X
+    return v;
+}
+
+Values DimmaProcessor::defaultValues() const
+{
+    Values v;
+   #define X(id) v.id = apvts.getParameter (#id)->convertFrom0to1 (apvts.getParameter (#id)->getDefaultValue());
+    DIMMA_PARAMETERS (X)
+   #undef X
+    return v;
+}
+
+Values DimmaProcessor::presetValues (int index) const
+{
+    auto v = defaultValues();
+    v.tempo = value ("tempo"); // belongs to the room, not the sound
+    for (const auto& change : factoryPresets()[(size_t) index].values)
+        if (auto* slot = v.find (change.id))
+            *slot = change.value;
+        else
+            jassertfalse;
+    return v;
+}
+
+void DimmaProcessor::setValue (const juce::String& id, float realValue, bool asGesture)
+{
+    auto* param = apvts.getParameter (id);
+    jassert (param != nullptr);
+    const float normalised = param->convertTo0to1 (param->getNormalisableRange().snapToLegalValue (realValue));
+    if (juce::exactlyEqual (param->getValue(), normalised))
+        return;
+
+    if (asGesture)
+        param->beginChangeGesture();
+    param->setValueNotifyingHost (normalised);
+    if (asGesture)
+        param->endChangeGesture();
+}
+
+// Presets, dice and undo move many knobs at once. Without a gesture per knob
+// the host sees one new state, not dozens of separate edits.
+void DimmaProcessor::applyValues (const Values& values)
+{
+    values.visit ([this] (const char* id, float v) { setValue (id, v, false); });
+}
+
+bool DimmaProcessor::same (const Values& a, const Values& b)
+{
+    const auto close = [] (float x, float y) { return std::abs (x - y) <= 1.0e-4f * juce::jmax (1.0f, std::abs (x), std::abs (y)); };
+   #define X(id) if (! close (a.id, b.id)) return false;
+    DIMMA_PARAMETERS (X)
+   #undef X
+    return true;
+}
+
+void DimmaProcessor::tellHost (bool programChanged)
+{
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true).withProgramChanged (programChanged));
+}
+
+//==============================================================================
 int DimmaProcessor::patternIndex() const { return juce::roundToInt (raw.pattern->load()); }
 
-Steps DimmaProcessor::currentSteps() const
+Steps DimmaProcessor::userStepsNow() const
 {
-    const int index = patternIndex();
-    if (index < userPattern)
-        return factorySteps (index);
-
     Steps s {};
     for (size_t i = 0; i < numSteps; ++i)
         s[i] = userSteps[i].load (std::memory_order_relaxed);
     return s;
 }
 
-void DimmaProcessor::setStep (int index, int level)
+void DimmaProcessor::setUserSteps (const Steps& s)
 {
-    const auto steps = currentSteps();
     for (size_t i = 0; i < numSteps; ++i)
-        userSteps[i] = (int) i == index ? juce::jlimit (0, 3, level) : steps[i];
-    if (patternIndex() != userPattern)
-        setPattern (userPattern);
+        userSteps[i] = juce::jlimit (0, 3, s[i]);
 }
 
-void DimmaProcessor::setPattern (int index) { setValue ("pattern", (float) juce::jlimit (0, userPattern, index)); }
+Steps DimmaProcessor::currentSteps() const
+{
+    const int index = patternIndex();
+    return index < userPattern ? factorySteps (index) : userStepsNow();
+}
+
+void DimmaProcessor::setStep (int index, int level)
+{
+    auto steps = currentSteps();
+    steps[(size_t) index] = level;
+    setUserSteps (steps);
+    setPattern (userPattern);
+    tellHost(); // the steps are not parameters, so the host would not notice otherwise
+}
+
+void DimmaProcessor::setPattern (int index, bool asGesture)
+{
+    setValue ("pattern", (float) juce::jlimit (0, userPattern, index), asGesture);
+}
 
 // Spreads a handful of hits as evenly as they will go, rotates them, then
 // roughs it up with accents and ghosts. Uneven counts are favoured because
@@ -206,176 +288,316 @@ void DimmaProcessor::generatePattern()
     if (std::find (steps.begin(), steps.end(), (int) stepAccent) == steps.end())
         *std::find (steps.begin(), steps.end(), (int) stepNormal) = stepAccent;
 
-    for (size_t i = 0; i < numSteps; ++i)
-        userSteps[i] = steps[i];
+    setUserSteps (steps);
     setPattern (userPattern);
+    tellHost();
 }
 
 //==============================================================================
-void DimmaProcessor::setValue (const juce::String& id, float realValue)
-{
-    if (auto* param = apvts.getParameter (id))
-    {
-        const float normalised = param->convertTo0to1 (param->getNormalisableRange().snapToLegalValue (realValue));
-        if (juce::exactlyEqual (param->getValue(), normalised))
-            return;
-        param->beginChangeGesture();
-        param->setValueNotifyingHost (normalised);
-        param->endChangeGesture();
-    }
-    else
-        jassertfalse;
-}
-
 void DimmaProcessor::randomise (Module module)
 {
     rememberForUndo();
-    randomiseModule (module);
+    if (module == Module::rhythm)
+    {
+        setPattern (random.nextInt (userPattern));
+        return;
+    }
+    rollUntilUsable ({ module });
 }
 
 void DimmaProcessor::randomiseAll()
 {
     rememberForUndo();
-    for (auto m : { Module::rhythm, Module::chord, Module::oscillators, Module::filter,
-                    Module::distortion, Module::phaser, Module::delay, Module::reverb })
-        randomiseModule (m);
-    presetName  = "Untitled";
-    presetAbout = "randomised, not saved";
+    rollUntilUsable ({ Module::rhythm, Module::chord, Module::oscillators, Module::filter,
+                       Module::distortion, Module::phaser, Module::delay, Module::reverb });
+    setPresetName ("Untitled", "randomised, not saved");
+    markClean();
+}
+
+// The odd combination is nearly silent or far too loud. Each roll is played on
+// a spare engine first, and rolled again if it would jump out of the mix.
+void DimmaProcessor::rollUntilUsable (std::initializer_list<Module> modules)
+{
+    const auto before = currentValues();
+    const float target = modules.size() > 1 ? -18.5f : juce::jlimit (-24.0f, -12.0f, probeLevel (before));
+
+    Values best = before;
+    float bestError = 1.0e9f;
+    for (int attempt = 0; attempt < 10 && bestError > 3.5f; ++attempt)
+    {
+        auto candidate = before;
+        for (auto m : modules)
+            roll (candidate, m);
+        const float error = std::abs (probeLevel (candidate) - target);
+        if (error < bestError)
+        {
+            bestError = error;
+            best = candidate;
+        }
+    }
+    applyValues (best);
+    tellHost();
+}
+
+// Loudest 400 ms of a couple of bars, in dB, at the default volume.
+float DimmaProcessor::probeLevel (const Values& values)
+{
+    constexpr double rate = 24000.0;
+    constexpr int block = 480, blocks = 90;
+
+    if (probe == nullptr)
+    {
+        probe = std::make_unique<Engine>();
+        probe->prepare (rate, block);
+    }
+    probe->reset();
+
+    auto v = values;
+    v.volume = -3.0f;
+    v.trigger = 0.0f;
+    v.prob = 1.0f;
+    v.dust = 0.0f;
+    if (juce::roundToInt (v.chord) == thruChord)
+        v.chord = 0.0f;
+    auto params = toEngine (v, userStepsNow());
+    params.steps = factorySteps (40); // eighths, so that no pattern is judged by its gaps
+
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 100), 0);
+    std::array<float, (size_t) block> left, right;
+    std::array<float, (size_t) blocks> energy {};
+    Transport transport;
+    transport.playing = true;
+
+    for (size_t b = 0; b < (size_t) blocks; ++b)
+    {
+        probe->process (params, transport, midi, left.data(), right.data(), block);
+        transport.ppq += block * transport.bpm / 60.0 / rate;
+        midi.clear();
+        for (size_t i = 0; i < (size_t) block; ++i)
+            energy[b] += 0.5f * (left[i] * left[i] + right[i] * right[i]);
+    }
+
+    constexpr size_t window = 20;
+    float loudest = 0.0f;
+    for (size_t b = 0; b + window <= (size_t) blocks; ++b)
+        loudest = juce::jmax (loudest, std::accumulate (energy.begin() + (std::ptrdiff_t) b, energy.begin() + (std::ptrdiff_t) (b + window), 0.0f));
+    return juce::Decibels::gainToDecibels (std::sqrt (loudest / (float) (window * (size_t) block)));
 }
 
 // Ranges are narrower than the knobs on purpose: every roll should be usable.
-void DimmaProcessor::randomiseModule (Module module)
+void DimmaProcessor::roll (Values& v, Module module)
 {
     const auto range  = [this] (float lo, float hi) { return lo + (hi - lo) * random.nextFloat(); };
     const auto octave = [this] (float lo, float hi) { return lo * std::pow (hi / lo, random.nextFloat()); };
     const auto chance = [this] (float p) { return random.nextFloat() < p; };
-    const auto pick   = [this] (std::initializer_list<float> v) { return *(v.begin() + random.nextInt ((int) v.size())); };
+    const auto pick   = [this] (std::initializer_list<float> x) { return *(x.begin() + random.nextInt ((int) x.size())); };
 
     switch (module)
     {
         case Module::rhythm:
-            setPattern (random.nextInt (userPattern));
+            v.pattern = (float) random.nextInt (userPattern);
+            v.swing   = chance (0.6f) ? 0.0f : range (0.1f, 0.5f);
+            v.gate    = chance (0.7f) ? 1.0f : range (0.4f, 0.9f);
+            v.accent  = range (0.3f, 0.8f);
             break;
 
         case Module::chord:
-            setValue ("chord", (float) random.nextInt (thruChord));
-            setValue ("inversion", (float) random.nextInt (3));
-            setValue ("octave", pick ({ -1, 0, 0, 0, 1 }));
-            setValue ("open", chance (0.4f) ? 1.0f : 0.0f);
-            setValue ("attack", chance (0.8f) ? octave (0.001f, 0.01f) : octave (0.01f, 0.12f));
-            setValue ("decay", octave (0.25f, 3.5f));
+            v.chord     = (float) random.nextInt (thruChord);
+            v.inversion = (float) random.nextInt (3);
+            v.octave    = pick ({ -1, 0, 0, 0, 1 });
+            v.open      = chance (0.4f) ? 1.0f : 0.0f;
+            v.attack    = chance (0.8f) ? octave (0.001f, 0.01f) : octave (0.01f, 0.12f);
+            v.decay     = octave (0.25f, 3.5f);
             break;
 
         case Module::oscillators:
-            setValue ("waveA", (float) random.nextInt (dsp::noise)); // noise alone has no chord in it
-            setValue ("waveB", (float) random.nextInt (dsp::numWaves));
-            setValue ("tuneB", pick ({ -12, 0, 0, 0, 7, 12, 12, 19, 24 }));
-            setValue ("mixAB", range (0.0f, 0.6f));
-            setValue ("fm", chance (0.65f) ? 0.0f : range (0.1f, 0.5f));
-            setValue ("pw", range (0.08f, 0.5f));
-            setValue ("detune", range (0.0f, 0.6f));
-            setValue ("sub", chance (0.5f) ? 0.0f : range (0.2f, 0.6f));
+            v.waveA  = (float) random.nextInt (dsp::noise); // noise alone has no chord in it
+            v.waveB  = (float) random.nextInt (dsp::numWaves);
+            v.tuneB  = pick ({ -12, 0, 0, 0, 7, 12, 12, 19, 24 });
+            v.mixAB  = range (0.0f, 0.6f);
+            v.fm     = chance (0.65f) ? 0.0f : range (0.1f, 0.5f);
+            v.pw     = range (0.08f, 0.5f);
+            v.detune = range (0.0f, 0.6f);
+            v.sub    = chance (0.5f) ? 0.0f : range (0.2f, 0.6f);
             break;
 
         case Module::filter:
-        {
-            const float mode = pick ({ 0, 0, 0, 0, 1, 2 });
-            setValue ("fltMode", mode);
-            setValue ("cutoff", mode < 0.5f ? octave (280.0f, 2600.0f) : mode < 1.5f ? octave (450.0f, 2200.0f) : octave (90.0f, 600.0f));
-            setValue ("reso", range (0.0f, 0.65f));
-            setValue ("fltEnv", range (0.1f, 0.6f));
-            setValue ("lfoRate", octave (0.03f, 0.6f));
-            setValue ("lfoDepth", range (0.0f, 0.5f));
+            v.fltMode  = pick ({ 0, 0, 0, 0, 1, 2 });
+            v.cutoff   = v.fltMode < 0.5f ? octave (350.0f, 3500.0f) : v.fltMode < 1.5f ? octave (450.0f, 2200.0f) : octave (90.0f, 600.0f);
+            v.reso     = range (0.0f, 0.65f);
+            v.fltEnv   = range (0.1f, 0.6f);
+            v.lfoRate  = octave (0.03f, 0.6f);
+            v.lfoDepth = range (0.0f, 0.5f);
             break;
-        }
 
         case Module::distortion:
-            setValue ("distType", (float) random.nextInt (4));
-            setValue ("drive", range (0.1f, 0.7f));
-            setValue ("distTone", octave (2200.0f, 11000.0f));
-            setValue ("distMix", range (0.15f, 0.8f));
+            v.distType = (float) random.nextInt (4);
+            v.drive    = range (0.1f, 0.7f);
+            v.distTone = octave (2500.0f, 14000.0f);
+            v.distMix  = range (0.15f, 0.8f);
             break;
 
         case Module::phaser:
-            setValue ("phRate", octave (0.04f, 1.2f));
-            setValue ("phDepth", range (0.3f, 0.95f));
-            setValue ("phFb", range (0.0f, 0.75f));
-            setValue ("phMix", range (0.0f, 0.65f));
+            v.phRate  = octave (0.04f, 1.2f);
+            v.phDepth = range (0.3f, 0.95f);
+            v.phFb    = range (0.0f, 0.75f);
+            v.phMix   = range (0.0f, 0.65f);
             break;
 
         case Module::delay:
-            setValue ("dlTime", pick ({ 2, 3, 4, 5, 7, 7, 7, 8, 9, 10 }));
-            setValue ("dlFb", range (0.35f, 0.82f));
-            setValue ("dlTone", octave (1200.0f, 6000.0f));
-            setValue ("dlWow", range (0.0f, 0.7f));
-            setValue ("dlPing", range (0.0f, 1.0f));
-            setValue ("dlMix", range (0.15f, 0.5f));
+            v.dlTime = pick ({ 2, 3, 4, 5, 7, 7, 7, 8, 9, 10 });
+            v.dlFb   = range (0.35f, 0.82f);
+            v.dlTone = octave (1400.0f, 7000.0f);
+            v.dlWow  = range (0.0f, 0.7f);
+            v.dlPing = range (0.0f, 1.0f);
+            v.dlMix  = range (0.15f, 0.5f);
             break;
 
         case Module::reverb:
-            setValue ("rvSize", range (0.3f, 1.0f));
-            setValue ("rvDecay", octave (1.2f, 11.0f));
-            setValue ("rvDamp", octave (2000.0f, 9000.0f));
-            setValue ("rvMix", range (0.08f, 0.45f));
+            v.rvSize  = range (0.2f, 1.0f);
+            v.rvDecay = octave (1.2f, 11.0f);
+            v.rvDamp  = octave (2500.0f, 11000.0f);
+            v.rvMix   = range (0.08f, 0.45f);
             break;
     }
 }
 
 //==============================================================================
-juce::ValueTree DimmaProcessor::captureState()
+bool DimmaProcessor::Snapshot::sameSound (const Snapshot& o) const
 {
-    auto state = apvts.copyState();
-    juce::String steps;
-    for (auto& s : userSteps)
-        steps << s.load();
-    state.setProperty (stepsProperty, steps, nullptr);
-    state.setProperty (programProperty, currentProgram.load(), nullptr);
-    state.setProperty (nameProperty, presetName, nullptr);
-    state.setProperty (aboutProperty, presetAbout, nullptr);
-    return state;
+    return same (values, o.values) && steps == o.steps && name == o.name;
 }
 
-void DimmaProcessor::restoreSteps (const juce::String& text)
+DimmaProcessor::Snapshot DimmaProcessor::takeSnapshot() const
 {
-    if (text.length() == numSteps && text.containsOnly ("0123"))
-        for (int i = 0; i < numSteps; ++i)
-            userSteps[(size_t) i] = text.substring (i, i + 1).getIntValue();
+    const juce::ScopedLock lock (nameLock);
+    return { currentValues(), userStepsNow(), name, about, currentProgram, cleanValues, cleanSteps, dirtyFromStart };
 }
 
-// Parameters a preset does not mention go to their default.
-void DimmaProcessor::applyState (const juce::ValueTree& state)
+void DimmaProcessor::rememberForUndo (bool joinPrevious)
 {
-    restoreSteps (state[stepsProperty].toString());
-    for (auto* p : getParameters())
-        if (auto* param = dynamic_cast<juce::RangedAudioParameter*> (p))
-        {
-            const auto child = state.getChildWithProperty ("id", param->paramID);
-            setValue (param->paramID, child.isValid() ? (float) child["value"] : param->convertFrom0to1 (param->getDefaultValue()));
-        }
-    presetName  = state[nameProperty].toString();
-    presetAbout = state[aboutProperty].toString();
-}
+    const auto time = juce::Time::getMillisecondCounter();
+    const bool joins = joinPrevious && time - lastSmallChange < 700 && ! undoStack.empty() && redoStack.empty() && ! historyIsStale;
+    lastSmallChange = joinPrevious ? time : 0;
+    if (joins)
+        return;
 
-void DimmaProcessor::rememberForUndo()
-{
-    undoStack.push_back (captureState());
-    if (undoStack.size() > 50)
+    if (historyIsStale.exchange (false)) // another project was loaded meanwhile
+        undoStack.clear();
+    redoStack.clear();
+
+    auto now = takeSnapshot();
+    if (! undoStack.empty() && undoStack.back().sameSound (now))
+        return;
+    undoStack.push_back (std::move (now));
+    if (undoStack.size() > 100)
         undoStack.erase (undoStack.begin());
 }
 
-void DimmaProcessor::undo()
+void DimmaProcessor::stepHistory (std::vector<Snapshot>& from, std::vector<Snapshot>& to)
 {
-    if (undoStack.empty())
+    if (historyIsStale.exchange (false))
+    {
+        undoStack.clear();
+        redoStack.clear();
         return;
-    const auto state = undoStack.back();
-    undoStack.pop_back();
-    applyState (state);
-    currentProgram = (int) state[programProperty];
+    }
+
+    const auto now = takeSnapshot();
+    while (! from.empty() && from.back().sameSound (now)) // a click that changed nothing
+        from.pop_back();
+    if (from.empty())
+        return;
+
+    const auto target = std::move (from.back());
+    from.pop_back();
+    to.push_back (now);
+
+    setUserSteps (target.steps);
+    applyValues (target.values);
+    currentProgram = target.program;
+    {
+        const juce::ScopedLock lock (nameLock);
+        name  = target.name;
+        about = target.about;
+        cleanValues = target.cleanValues;
+        cleanSteps  = target.cleanSteps;
+        dirtyFromStart = target.dirtyFromStart;
+    }
+    tellHost();
+}
+
+void DimmaProcessor::panic()
+{
+    keyboard.allNotesOff (0);
+    engine.silence();
+}
+
+//==============================================================================
+juce::String DimmaProcessor::presetName() const  { const juce::ScopedLock lock (nameLock); return name; }
+juce::String DimmaProcessor::presetAbout() const { const juce::ScopedLock lock (nameLock); return about; }
+
+void DimmaProcessor::setPresetName (const juce::String& newName, const juce::String& newAbout)
+{
+    const juce::ScopedLock lock (nameLock);
+    name = newName;
+    about = newAbout;
+}
+
+void DimmaProcessor::markClean()
+{
+    const juce::ScopedLock lock (nameLock);
+    cleanValues = currentValues();
+    cleanSteps = currentSteps();
+    dirtyFromStart = false;
+}
+
+bool DimmaProcessor::isModified() const
+{
+    const juce::ScopedLock lock (nameLock);
+    auto now = currentValues();
+    now.tempo = cleanValues.tempo;
+    return dirtyFromStart || ! same (now, cleanValues) || currentSteps() != cleanSteps;
+}
+
+juce::ValueTree DimmaProcessor::saveState()
+{
+    auto state = apvts.copyState();
+    juce::String steps;
+    for (auto s : userStepsNow())
+        steps << s;
+    state.setProperty (stepsProperty, steps, nullptr);
+    state.setProperty (programProperty, currentProgram.load(), nullptr);
+    state.setProperty (nameProperty, presetName(), nullptr);
+    state.setProperty (aboutProperty, presetAbout(), nullptr);
+    state.setProperty (modifiedProperty, isModified(), nullptr);
+    return state;
+}
+
+std::optional<Steps> DimmaProcessor::stepsFromText (const juce::String& text)
+{
+    if (text.length() != numSteps || ! text.containsOnly ("0123"))
+        return {};
+    Steps s {};
+    for (int i = 0; i < numSteps; ++i)
+        s[(size_t) i] = text.substring (i, i + 1).getIntValue();
+    return s;
+}
+
+// Anything the file does not mention goes to its default.
+Values DimmaProcessor::valuesFromTree (const juce::ValueTree& state) const
+{
+    auto v = defaultValues();
+    for (const auto child : state)
+        if (auto* slot = v.find (child["id"].toString()))
+            *slot = (float) child["value"];
+    return v;
 }
 
 void DimmaProcessor::getStateInformation (juce::MemoryBlock& destination)
 {
-    auto state = captureState();
+    auto state = saveState();
     state.setProperty (widthProperty, editorWidth.load(), nullptr);
     if (const auto xml = state.createXml())
         copyXmlToBinary (*xml, destination);
@@ -388,12 +610,19 @@ void DimmaProcessor::setStateInformation (const void* data, int size)
         return;
 
     const auto state = juce::ValueTree::fromXml (*xml);
-    restoreSteps (state[stepsProperty].toString());
+    if (const auto steps = stepsFromText (state[stepsProperty].toString()))
+        setUserSteps (*steps);
     currentProgram = juce::jlimit (0, getNumPrograms() - 1, (int) state[programProperty]);
-    presetName  = state[nameProperty].toString();
-    presetAbout = state[aboutProperty].toString();
     editorWidth = (int) state[widthProperty];
     apvts.replaceState (state);
+
+    setPresetName (state[nameProperty].toString(), state[aboutProperty].toString());
+    markClean();
+    {
+        const juce::ScopedLock lock (nameLock);
+        dirtyFromStart = (bool) state[modifiedProperty];
+    }
+    historyIsStale = true;
 }
 
 //==============================================================================
@@ -401,7 +630,7 @@ int DimmaProcessor::getNumPrograms() { return (int) factoryPresets().size(); }
 
 const juce::String DimmaProcessor::getProgramName (int index)
 {
-    return juce::isPositiveAndBelow (index, getNumPrograms()) ? juce::String::fromUTF8 (factoryPresets()[(size_t) index].name) : juce::String();
+    return juce::isPositiveAndBelow (index, getNumPrograms()) ? utf8 (factoryPresets()[(size_t) index].name) : juce::String();
 }
 
 // Some hosts re-send the current program after restoring a project. Acting on
@@ -414,24 +643,30 @@ void DimmaProcessor::setCurrentProgram (int index)
 
 void DimmaProcessor::loadFactoryPreset (int index)
 {
-    const auto& preset = factoryPresets()[(size_t) index];
     currentProgram = index;
+    applyValues (presetValues (index));
+    setPresetName (utf8 (factoryPresets()[(size_t) index].name), utf8 (factoryPresets()[(size_t) index].about));
+    markClean();
+    tellHost (true);
+}
 
-    for (auto* p : getParameters())
-        if (auto* param = dynamic_cast<juce::RangedAudioParameter*> (p))
-        {
-            if (param->paramID == "tempo") // belongs to the room, not the sound
-                continue;
-            float v = param->convertFrom0to1 (param->getDefaultValue());
-            for (const auto& o : preset.values)
-                if (param->paramID == o.id)
-                    v = o.value;
-            setValue (param->paramID, v);
-        }
+void DimmaProcessor::stepPreset (int direction)
+{
+    const auto files = userPresets();
+    const int factory = getNumPrograms(), total = factory + files.size();
 
-    presetName  = juce::String::fromUTF8 (preset.name);
-    presetAbout = juce::String::fromUTF8 (preset.about);
-    updateHostDisplay (ChangeDetails().withProgramChanged (true));
+    int current = currentProgram;
+    if (presetAbout() == yourPreset)
+        for (int i = 0; i < files.size(); ++i)
+            if (files[i].getFileNameWithoutExtension() == presetName())
+                current = factory + i;
+
+    const int next = (current + direction + total) % total;
+    rememberForUndo();
+    if (next < factory)
+        loadFactoryPreset (next);
+    else
+        loadPresetFile (files[next - factory]);
 }
 
 juce::File DimmaProcessor::presetFolder()
@@ -439,23 +674,44 @@ juce::File DimmaProcessor::presetFolder()
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Dimma Presets");
 }
 
+juce::Array<juce::File> DimmaProcessor::userPresets()
+{
+    auto files = presetFolder().findChildFiles (juce::File::findFiles, false, "*.dimma");
+    files.sort();
+    return files;
+}
+
 bool DimmaProcessor::loadPresetFile (const juce::File& file)
 {
     const auto xml = juce::parseXML (file);
     if (xml == nullptr || ! xml->hasTagName (stateType))
         return false;
-    applyState (juce::ValueTree::fromXml (*xml));
-    presetName  = file.getFileNameWithoutExtension();
-    presetAbout = "your preset";
+
+    const auto state = juce::ValueTree::fromXml (*xml);
+    if (const auto steps = stepsFromText (state[stepsProperty].toString()))
+        setUserSteps (*steps);
+    auto values = valuesFromTree (state);
+    values.tempo = value ("tempo");
+    applyValues (values);
+    setPresetName (file.getFileNameWithoutExtension(), yourPreset);
+    markClean();
+    tellHost();
     return true;
 }
 
 bool DimmaProcessor::savePresetFile (const juce::File& file)
 {
-    presetName  = file.getFileNameWithoutExtension();
-    presetAbout = "your preset";
-    const auto xml = captureState().createXml();
-    return xml != nullptr && file.getParentDirectory().createDirectory().wasOk() && xml->writeTo (file);
+    const auto oldName = presetName(), oldAbout = presetAbout();
+    setPresetName (file.getFileNameWithoutExtension(), yourPreset);
+    const auto xml = saveState().createXml();
+    if (xml == nullptr || ! file.getParentDirectory().createDirectory().wasOk() || ! xml->writeTo (file))
+    {
+        setPresetName (oldName, oldAbout);
+        return false;
+    }
+    markClean();
+    tellHost();
+    return true;
 }
 
 juce::AudioProcessorEditor* DimmaProcessor::createEditor() { return new DimmaEditor (*this); }

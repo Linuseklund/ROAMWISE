@@ -6,23 +6,29 @@ distorsion, phaser, bandeko och reverb.
 
 Mappen är fristående från resten av repot.
 
-Idén kommer från [DUBZY SYNTH](https://github.com/xguidosantiago/Dubzy). Koden, mönstren,
-presetsen och utseendet är egna, och inget är hämtat därifrån.
+Idén och upplägget kommer från [DUBZY SYNTH](https://github.com/xguidosantiago/Dubzy): en
+ackordsynt med stegmönster och samma sorts effekter i kedjan. Koden, presetsen och utseendet är
+gjorda från grunden, utan att titta i dess källkod.
 
 ## Så funkar den
 
 | Del | Vad den gör |
 | --- | --- |
-| **Rhythm** | 64 mönster och ett eget. Klicka på stegen för accent, normal, svag eller av. *Pattern* spelar mönstret, *MIDI* följer dina egna toner. |
+| **Rhythm** | 64 mönster och ett eget. Klicka på stegen för accent, normal, svag eller av. *Pattern* spelar mönstret medan du håller en tangent, *MIDI* slår ackordet en gång per tryck. |
 | **Chord** | 13 ackordtyper. *Thru* spelar de toner du håller ned, som de är. |
 | **Oscillators** | Två oscillatorer med åtta vågformer, FM, detune och sub. |
 | **Filter** | 24 dB lågpass, bandpass eller högpass, med envelope per slag och långsam LFO. |
 | **Distortion** | Tape, Tube, Fuzz, Crush. |
 | **Phaser, Delay, Reverb** | Ekot följer låtens tempo. Över 100 % feedback matar det sig självt. |
-| **Output** | *Dust* är knaster och brus. |
+| **Output** | *Low cut* lämnar plats för kick och bas. *Width* går från mono till extra brett. *Dust* är knaster och brus. |
 
-- Tärningen slumpar en modul, *Randomise all* slumpar allt utom volymen. *Undo* tar tillbaka det.
-- Dubbelklicka på en ratt för att nollställa den. Klicka på ett värde med pil för att få en lista.
+- Tärningen slumpar en modul. *Randomise all* slumpar mönster, swing, gate, accent, ackord, ljud och
+  effekter, men rör inte Rate, Chance, MIDI-läget, Dust, Low cut, Width eller volymen.
+- *Undo* och *Redo* går ett steg i taget, hundra steg bakåt.
+- *Panic* tystar allt direkt, även ekot.
+- Håll Shift för att vrida fint. Dubbelklicka på en ratt för att nollställa den. Klicka på värdet för
+  att skriva in ett nytt. Raden längst ned förklarar det du pekar på.
+- Klicka mellan reglagen och tryck Tabb för att styra med tangentbordet: pilarna ändrar, Enter öppnar.
 - Egna presets sparas i `Dokument/Dimma Presets`.
 - Utan värdtempo ställer du tempot genom att dra i BPM-siffran.
 
@@ -41,7 +47,8 @@ cmake --build dimma/build --config Release --parallel
 ```
 
 `DimmaTests` kör den riktiga pluginen mot en låtsasvärd och mäter ljudet: takt, tonhöjder,
-ekotider, nivåer, sparade projekt och slumpade extremlägen. `DimmaTests render <mapp>` skriver en
+slarvigt spelade byten, bypass, ekotider, nivåer, balans, vikning, sparade projekt, ångra och
+slumpade extremlägen. `DimmaTests timing delay` kör bara de grupperna. `DimmaTests render <mapp>` skriver en
 wav-fil per preset, och `DimmaTests shot <fil.png>` ritar gränssnittet.
 
 | Fil | Innehåll |

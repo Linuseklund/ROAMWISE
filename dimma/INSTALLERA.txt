@@ -1,19 +1,28 @@
 DIMMA - dub chord synth
 
 MAC
-1. Kopiera  Dimma.vst3       till  ~/Library/Audio/Plug-Ins/VST3/
-   Kopiera  Dimma.component  till  ~/Library/Audio/Plug-Ins/Components/
-   (I Finder: Gå > Gå till mapp... och klistra in sökvägen.)
-2. Pluginen är inte signerad hos Apple, så macOS spärrar den tills du kör
-   det här i Terminal:
+1. Packa upp zip-filen.
+2. Öppna Terminal (tryck cmd+mellanslag och skriv Terminal).
+3. Skriv  bash  följt av ett mellanslag, dra in filen  Installera.command  i
+   Terminal-fönstret och tryck Enter.
 
-   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Dimma.vst3 ~/Library/Audio/Plug-Ins/Components/Dimma.component
-
-3. Starta om musikprogrammet och sök efter plugins på nytt.
+Skriptet lägger pluginen i ~/Library/Audio/Plug-Ins och tar bort spärren som
+macOS sätter på program som inte är signerade hos Apple. Dimma är inte det.
+Dubbelklicka inte på filen, då stoppar macOS den.
 
 WINDOWS
-1. Kopiera hela mappen  Dimma.vst3  till  C:\Program Files\Common Files\VST3\
-2. Starta om musikprogrammet och sök efter plugins på nytt.
+1. Packa upp zip-filen.
+2. Kopiera hela mappen  Dimma.vst3  till  C:\Program Files\Common Files\VST3\
+
+SEDAN
+Starta om musikprogrammet. Syns inte Dimma:
+  Ableton Live  Inställningar > Plug-ins. Slå på VST3 (på Mac går även Audio
+                Units) och klicka på Rescan.
+  Logic Pro     Inställningar > Plug-in Manager. Leta upp Dimma och välj
+                Reset & Rescan Selection.
+  FL Studio     Options > Manage plugins > Find installed plugins.
+  Reaper        Options > Preferences > Plug-ins > VST > Re-scan.
+Menyerna kan heta lite olika i olika versioner.
 
 KOM IGÅNG
 Lägg Dimma på ett MIDI-spår, skriv en lång ton och tryck play. Den lägsta

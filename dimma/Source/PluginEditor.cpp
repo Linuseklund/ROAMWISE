@@ -3,6 +3,8 @@
 #include "DimmaFontsData.h"
 #include "Presets.h"
 
+#include <map>
+
 namespace dimma
 {
 using juce::Colour;
@@ -24,6 +26,68 @@ juce::Typeface::Ptr typeface (bool semi)
 juce::PopupMenu::Options menuBelow (juce::Component& c)
 {
     return juce::PopupMenu::Options().withTargetComponent (c).withParentComponent (c.getTopLevelComponent());
+}
+
+// What each knob does to the sound, for the line at the bottom.
+String hintFor (const String& id)
+{
+    static const std::map<String, const char*> hints {
+        { "rate", "Length of one step. T is triplet, D is dotted." },
+        { "swing", "Delays every second step. At 100% it lands halfway to the next one." },
+        { "gate", "How much of the time to the next step the chord may ring." },
+        { "accent", "How much louder and brighter the tallest steps are." },
+        { "prob", "How likely each step is to play. Below 100% the pattern varies, the same way each time the song plays." },
+        { "chord", "The chord built on the lowest key you hold. Thru plays exactly the keys you hold instead." },
+        { "inversion", "Moves the lowest notes of the chord up an octave." },
+        { "octave", "Moves the whole chord." },
+        { "attack", "Time for each strike to reach full level." },
+        { "decay", "Time for each strike to die away." },
+        { "waveA", "The main oscillator." },
+        { "waveB", "The second oscillator. Also what bends A when FM is up." },
+        { "tuneB", "B in semitones above or below A." },
+        { "mixAB", "Balance between the two oscillators." },
+        { "fm", "Lets B bend the pitch of A at audio speed. Bells and metal." },
+        { "pw", "How narrow the Pulse wave is. 50% is a square. Does nothing to the other waves." },
+        { "detune", "Spreads each note into a slightly out-of-tune pair, left and right." },
+        { "sub", "Sine an octave below the root." },
+        { "fltMode", "Lowpass keeps what is below the cutoff, highpass what is above, bandpass what is around it." },
+        { "cutoff", "Where the filter starts to cut." },
+        { "reso", "Emphasis at the cutoff." },
+        { "fltEnv", "How far each strike throws the filter open before it falls back." },
+        { "lfoRate", "Speed of the slow movement in the filter." },
+        { "lfoDepth", "How far the slow movement reaches." },
+        { "distType", "Tape is soft, Tube is lopsided, Fuzz is hard, Crush lowers the resolution." },
+        { "drive", "How hard the sound is pushed. The level stays about the same." },
+        { "distTone", "Takes the top off the distorted sound." },
+        { "distMix", "Clean sound against distorted." },
+        { "phRate", "Speed of the sweep." },
+        { "phDepth", "How far the sweep reaches." },
+        { "phFb", "Makes the sweep sharper." },
+        { "phMix", "Amount of phasing. Deepest at 50%." },
+        { "dlTime", "Time between echoes, in step with the song." },
+        { "dlFb", "How much of each echo comes back. Above 100% it builds up on its own; Panic stops it." },
+        { "dlTone", "Each echo gets darker by this much." },
+        { "dlWow", "Uneven tape speed." },
+        { "dlPing", "Throws the echoes from side to side." },
+        { "dlMix", "Clean sound against echoes." },
+        { "rvSize", "Size of the room." },
+        { "rvDecay", "Time for the reverb to die away." },
+        { "rvDamp", "Above this the reverb dies away faster." },
+        { "rvMix", "Clean sound against reverb." },
+        { "lowCut", "Clears out the bottom to leave room for kick and bass." },
+        { "width", "0% is mono, 100% as made, above that wider." },
+        { "dust", "Hiss and crackle, only while something sounds." },
+        { "volume", "Output level. Not touched by Randomise all." },
+    };
+    const auto found = hints.find (id);
+    jassert (found != hints.end());
+    return found != hints.end() ? found->second : "";
+}
+
+void drawFocus (Graphics& g, juce::Rectangle<int> area)
+{
+    g.setColour (colour::text);
+    g.drawRoundedRectangle (area.toFloat().reduced (0.75f), 3.0f, 1.5f);
 }
 
 String presetTitle (const Preset& p) { return String::fromUTF8 (p.name) + "   " + String::fromUTF8 (p.about); }
@@ -51,12 +115,6 @@ void Look::drawPopupMenuSectionHeader (Graphics& g, const juce::Rectangle<int>& 
     g.drawText (name, area.reduced (10, 0), Justification::centredLeft, true);
 }
 
-juce::Rectangle<int> Look::getTooltipBounds (const String& tip, juce::Point<int> pos, juce::Rectangle<int> area)
-{
-    const int w = (int) juce::GlyphArrangement::getStringWidth (medium (13.0f), tip) + 20, h = 26;
-    return juce::Rectangle<int> (pos.x + 12, pos.y + 18, w, h).constrainedWithin (area);
-}
-
 void Look::drawCornerResizer (Graphics& g, int w, int h, bool over, bool dragging)
 {
     g.setColour (over || dragging ? colour::lamp : colour::track);
@@ -64,30 +122,76 @@ void Look::drawCornerResizer (Graphics& g, int w, int h, bool over, bool draggin
         g.drawLine ((float) w - 3.0f - d, (float) h - 3.0f, (float) w - 3.0f, (float) h - 3.0f - d, 1.5f);
 }
 
-void Look::drawTooltip (Graphics& g, const String& tip, int w, int h)
+//==============================================================================
+Adjustable::Adjustable (const String& title)
 {
-    g.fillAll (colour::text);
-    g.setColour (colour::ground);
-    g.setFont (medium (13.0f));
-    g.drawText (tip, 0, 0, w, h, Justification::centred);
+    setTitle (title);
+    setWantsKeyboardFocus (true);
+    setMouseClickGrabsKeyboardFocus (false);
+}
+
+bool Adjustable::keyPressed (const juce::KeyPress& key)
+{
+    if (key == juce::KeyPress::upKey || key == juce::KeyPress::rightKey)
+        adjust (1);
+    else if (key == juce::KeyPress::downKey || key == juce::KeyPress::leftKey)
+        adjust (-1);
+    else if (key == juce::KeyPress::returnKey)
+        open();
+    else
+        return false;
+    return true;
+}
+
+void Adjustable::paintOverChildren (Graphics& g)
+{
+    if (hasKeyboardFocus (false))
+        drawFocus (g, getLocalBounds());
+}
+
+void Adjustable::valueChanged()
+{
+    if (auto* handler = getAccessibilityHandler())
+        handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
+}
+
+std::unique_ptr<juce::AccessibilityHandler> Adjustable::createAccessibilityHandler()
+{
+    struct Value final : public juce::AccessibilityTextValueInterface
+    {
+        explicit Value (Adjustable& a) : owner (a) {}
+        bool isReadOnly() const override { return true; }
+        String getCurrentValueAsString() const override { return owner.valueText(); }
+        void setValueAsString (const String&) override {}
+        Adjustable& owner;
+    };
+
+    return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::comboBox,
+        juce::AccessibilityActions().addAction (juce::AccessibilityActionType::press, [this] { open(); })
+                                    .addAction (juce::AccessibilityActionType::showMenu, [this] { open(); }),
+        juce::AccessibilityHandler::Interfaces { std::make_unique<Value> (*this) });
 }
 
 //==============================================================================
 Knob::Knob (DimmaProcessor& p, const String& id, const String& label)
-    : Slider (RotaryHorizontalVerticalDrag, NoTextBox), caption (label),
+    : Slider (RotaryHorizontalVerticalDrag, NoTextBox), processor (p), caption (label),
       param (*p.apvts.getParameter (id)), choices (dynamic_cast<juce::AudioParameterChoice*> (&param))
 {
     setTitle (param.getName (64));
     setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
-    setMouseDragSensitivity (choices != nullptr ? 160 : 220);
+    setTooltip (hintFor (id));
     setScrollWheelEnabled (true);
+    setWantsKeyboardFocus (true);
+    setMouseClickGrabsKeyboardFocus (false);
     attachment = std::make_unique<APVTS::SliderAttachment> (p.apvts, id, *this);
 }
 
 void Knob::paint (Graphics& g)
 {
-    const bool active = isMouseButtonDown() && ! menuPress;
+    const bool active = dragging;
     const auto area = getLocalBounds().toFloat();
+    if (hasKeyboardFocus (false))
+        drawFocus (g, getLocalBounds().reduced (2, 0));
 
     g.setFont (Look::medium (13.0f));
     g.setColour (colour::label);
@@ -140,37 +244,153 @@ void Knob::paint (Graphics& g)
         g.setColour (colour::label);
         g.fillPath (caret);
     }
-    else
+    else if (typing == nullptr)
         g.drawText (text, valueArea, Justification::centred, false);
 }
 
 void Knob::mouseMove (const MouseEvent& e)
 {
-    setMouseCursor (choices != nullptr && overValue (e.getPosition()) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+    setMouseCursor (! overValue (e.getPosition()) ? juce::MouseCursor::NormalCursor
+                    : choices != nullptr ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::IBeamCursor);
     Slider::mouseMove (e);
 }
 
 void Knob::mouseDown (const MouseEvent& e)
 {
+    finishTyping (true);
     menuPress = choices != nullptr && (overValue (e.getPosition()) || e.mods.isPopupMenu());
     if (menuPress)
         showChoices();
-    else
-        Slider::mouseDown (e);
+    else if (e.mods.isLeftButtonDown())
+    {
+        dragging = true;
+        dragPosition = valueToProportionOfLength (getValue());
+        lastMouse = e.position;
+    }
     repaint();
 }
 
 void Knob::mouseDrag (const MouseEvent& e)
 {
-    if (! menuPress)
-        Slider::mouseDrag (e);
+    if (! dragging || (gesture == nullptr && ! e.mouseWasDraggedSinceMouseDown()))
+        return;
+    if (gesture == nullptr)
+    {
+        processor.rememberForUndo();
+        gesture = std::make_unique<ScopedDragNotification> (*this);
+    }
+
+    // Shift can be pressed and let go mid-drag without the value jumping.
+    const auto  moved = e.position - lastMouse;
+    const float perPixel = (e.mods.isShiftDown() ? 0.1f : 1.0f) / (choices != nullptr ? 160.0f : 220.0f);
+    lastMouse = e.position;
+    dragPosition = juce::jlimit (0.0, 1.0, dragPosition + (double) ((moved.x - moved.y) * perPixel));
+    setValue (proportionOfLengthToValue (dragPosition), juce::sendNotificationSync);
 }
 
 void Knob::mouseUp (const MouseEvent& e)
 {
-    if (! menuPress)
-        Slider::mouseUp (e);
+    const bool click = dragging && gesture == nullptr && ! e.mouseWasDraggedSinceMouseDown();
+    gesture.reset();
+    dragging = false;
+    if (click && choices == nullptr && overValue (e.getPosition()))
+        typeValue();
     menuPress = false;
+    repaint();
+}
+
+void Knob::mouseDoubleClick (const MouseEvent& e)
+{
+    if (overValue (e.getPosition()))
+        return;
+    processor.rememberForUndo();
+    Slider::mouseDoubleClick (e);
+}
+
+void Knob::mouseWheelMove (const MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+    processor.rememberForUndo (true);
+    Slider::mouseWheelMove (e, wheel);
+}
+
+bool Knob::keyPressed (const juce::KeyPress& key)
+{
+    const auto code = key.getKeyCode();
+    const bool up = code == juce::KeyPress::upKey || code == juce::KeyPress::rightKey;
+    const bool down = code == juce::KeyPress::downKey || code == juce::KeyPress::leftKey;
+    if (up || down)
+    {
+        const double step = getInterval() > 0.0 ? getInterval() / (getMaximum() - getMinimum())
+                                                : key.getModifiers().isShiftDown() ? 0.002 : 0.02;
+        nudge (up ? step : -step);
+        return true;
+    }
+    if (code == juce::KeyPress::returnKey)
+    {
+        if (choices != nullptr)
+            showChoices();
+        else
+            typeValue();
+        return true;
+    }
+    return false;
+}
+
+void Knob::nudge (double proportion)
+{
+    processor.rememberForUndo (true);
+    const ScopedDragNotification notify (*this);
+    setValue (proportionOfLengthToValue (juce::jlimit (0.0, 1.0, valueToProportionOfLength (getValue()) + proportion)), juce::sendNotificationSync);
+}
+
+void Knob::typeValue()
+{
+    backToKnob = hasKeyboardFocus (false);
+    typing = std::make_unique<juce::TextEditor>();
+    typing->setFont (Look::semi (13.0f));
+    typing->setJustification (Justification::centred);
+    typing->setIndents (0, 0);
+    typing->setBorder ({});
+    typing->setColour (juce::TextEditor::backgroundColourId, colour::well);
+    typing->setColour (juce::TextEditor::textColourId, colour::lamp);
+    typing->setColour (juce::TextEditor::highlightColourId, colour::track);
+    typing->setColour (juce::TextEditor::highlightedTextColourId, colour::text);
+    typing->setColour (juce::TextEditor::outlineColourId, colour::lamp);
+    typing->setColour (juce::TextEditor::focusedOutlineColourId, colour::lamp);
+    typing->setColour (juce::CaretComponent::caretColourId, colour::lamp);
+    typing->setTitle (getTitle());
+    typing->setBounds (getLocalBounds().removeFromBottom (20).reduced (3, 0));
+    addAndMakeVisible (*typing);
+    typing->setText (param.getCurrentValueAsText(), false);
+    typing->grabKeyboardFocus();
+    typing->selectAll();
+    typing->onReturnKey = [this] { finishTyping (true); };
+    typing->onEscapeKey = [this] { finishTyping (false); };
+    typing->onFocusLost = [this] { finishTyping (true); };
+    repaint();
+}
+
+void Knob::finishTyping (bool keep)
+{
+    if (typing == nullptr)
+        return;
+
+    // The box is still busy calling us, so it is thrown away a moment later.
+    std::shared_ptr<juce::TextEditor> box (typing.release());
+    box->onFocusLost = nullptr;
+    const auto text = box->getText().trim();
+    if (keep && (text.containsAnyOf ("0123456789") || text.equalsIgnoreCase ("off")) && text != param.getCurrentValueAsText())
+    {
+        processor.rememberForUndo();
+        const ScopedDragNotification notify (*this);
+        setValue (param.convertFrom0to1 (juce::jlimit (0.0f, 1.0f, param.getValueForText (text))), juce::sendNotificationSync);
+    }
+    removeChildComponent (box.get());
+    juce::MessageManager::callAsync ([box] {});
+    if (backToKnob)
+        grabKeyboardFocus();
+    else
+        giveAwayKeyboardFocus();
     repaint();
 }
 
@@ -182,8 +402,11 @@ void Knob::showChoices()
     menu.setLookAndFeel (&getLookAndFeel());
     menu.showMenuAsync (menuBelow (*this), [safe = SafePointer<Knob> (this)] (int result)
     {
-        if (safe != nullptr && result > 0)
-            safe->setValue (result - 1, juce::sendNotificationSync);
+        if (safe == nullptr || result == 0)
+            return;
+        safe->processor.rememberForUndo();
+        const ScopedDragNotification notify (*safe);
+        safe->setValue (result - 1, juce::sendNotificationSync);
     });
 }
 
@@ -196,6 +419,8 @@ void TextButton::paintButton (Graphics& g, bool over, bool down)
     g.setColour ((down ? colour::ground : colour::text).withMultipliedAlpha (alpha));
     g.setFont (Look::semi (13.5f));
     g.drawText (getName(), getLocalBounds(), Justification::centred, false);
+    if (hasKeyboardFocus (false))
+        drawFocus (g, getLocalBounds());
 }
 
 void ArrowButton::paintButton (Graphics& g, bool over, bool down)
@@ -211,6 +436,8 @@ void ArrowButton::paintButton (Graphics& g, bool over, bool down)
     chevron.lineTo (c.x - 2.5f * s, c.y + 5.0f);
     g.setColour (down ? colour::ground : colour::text);
     g.strokePath (chevron, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    if (hasKeyboardFocus (false))
+        drawFocus (g, getLocalBounds());
 }
 
 void DiceButton::paintButton (Graphics& g, bool over, bool down)
@@ -221,13 +448,15 @@ void DiceButton::paintButton (Graphics& g, bool over, bool down)
     g.setColour (colour::panel);
     for (auto offset : { juce::Point<float> (-4.0f, -4.0f), { 4.0f, -4.0f }, { 0.0f, 0.0f }, { -4.0f, 4.0f }, { 4.0f, 4.0f } })
         g.fillEllipse (juce::Rectangle<float> (3.0f, 3.0f).withCentre (die.getCentre() + offset));
+    if (hasKeyboardFocus (false))
+        drawFocus (g, getLocalBounds());
 }
 
-Selector::Selector (DimmaProcessor& p, const String& id, juce::StringArray items)
-    : options (std::move (items)),
-      attachment (*p.apvts.getParameter (id), [this] (float v) { selected = juce::roundToInt (v); repaint(); })
+Selector::Selector (DimmaProcessor& p, const String& id, juce::StringArray items, const String& hint)
+    : Adjustable (p.apvts.getParameter (id)->getName (64)), processor (p), options (std::move (items)),
+      attachment (*p.apvts.getParameter (id), [this] (float v) { selected = juce::roundToInt (v); repaint(); valueChanged(); })
 {
-    setTitle (p.apvts.getParameter (id)->getName (64));
+    setTooltip (hint);
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
     attachment.sendInitialUpdate();
 }
@@ -253,16 +482,52 @@ void Selector::paint (Graphics& g)
 
 void Selector::mouseDown (const MouseEvent& e)
 {
-    const int i = juce::jlimit (0, options.size() - 1, e.x * options.size() / juce::jmax (1, getWidth()));
-    attachment.setValueAsCompleteGesture ((float) i);
+    choose (e.x * options.size() / juce::jmax (1, getWidth()));
+}
+
+void Selector::choose (int index)
+{
+    index = juce::jlimit (0, options.size() - 1, index);
+    if (index == selected)
+        return;
+    processor.rememberForUndo();
+    attachment.setValueAsCompleteGesture ((float) index);
 }
 
 //==============================================================================
-StepGrid::StepGrid (DimmaProcessor& p) : processor (p)
+StepGrid::StepGrid (DimmaProcessor& p) : Adjustable ("Steps"), processor (p)
 {
-    setTitle ("Steps");
-    setTooltip ("Click to cycle accent, normal, ghost, off. Drag to paint. Right-click to clear.");
+    setTooltip ("Click a step to go from accent to normal, ghost and off. Drag to paint, right-click to clear.");
     steps = p.currentSteps();
+}
+
+String StepGrid::valueText() const
+{
+    static const char* levels[] = { "off", "ghost", "normal", "accent" };
+    return "Step " + String (cursor + 1) + ", " + levels[(size_t) steps[(size_t) cursor]];
+}
+
+void StepGrid::adjust (int direction)
+{
+    const int level = juce::jlimit ((int) stepOff, (int) stepAccent, steps[(size_t) cursor] + direction);
+    if (level == steps[(size_t) cursor])
+        return;
+    processor.rememberForUndo();
+    processor.setStep (cursor, level);
+    refresh();
+    valueChanged();
+}
+
+// Left and right move between steps, up and down set the one you are on.
+bool StepGrid::keyPressed (const juce::KeyPress& key)
+{
+    const int move = key == juce::KeyPress::rightKey ? 1 : key == juce::KeyPress::leftKey ? -1 : 0;
+    if (move == 0)
+        return Adjustable::keyPressed (key);
+    cursor = (cursor + move + numSteps) % numSteps;
+    repaint();
+    valueChanged();
+    return true;
 }
 
 juce::Rectangle<float> StepGrid::cell (int index) const
@@ -299,6 +564,8 @@ void StepGrid::paint (Graphics& g)
             g.setColour (now ? colour::lamp : colour::sea.withAlpha (alpha));
             g.fillRoundedRectangle (bar, 3.0f);
         }
+        if (i == cursor && hasKeyboardFocus (false))
+            drawFocus (g, r.toNearestInt());
 
         g.setFont (i % 4 == 0 ? Look::semi (12.5f) : Look::medium (12.5f));
         g.setColour (now ? colour::lamp : i % 4 == 0 ? colour::text : colour::label);
@@ -341,11 +608,21 @@ void StepGrid::refresh()
 }
 
 //==============================================================================
-PatternDisplay::PatternDisplay (DimmaProcessor& p) : processor (p)
+PatternDisplay::PatternDisplay (DimmaProcessor& p) : Adjustable ("Pattern"), processor (p)
 {
-    setTitle ("Pattern");
-    setTooltip ("Click for all patterns. Without a host tempo, drag the BPM.");
+    setTooltip ("Click to see all patterns. When there is no host tempo, drag the BPM up or down.");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+String PatternDisplay::valueText() const
+{
+    return pattern >= userPattern ? String ("Your own") : String (pattern + 1) + ", " + patterns[(size_t) juce::jmax (0, pattern)].name;
+}
+
+void PatternDisplay::adjust (int direction)
+{
+    processor.rememberForUndo();
+    processor.setPattern ((processor.patternIndex() + direction + userPattern + 1) % (userPattern + 1), true);
 }
 
 void PatternDisplay::paint (Graphics& g)
@@ -374,7 +651,9 @@ void PatternDisplay::mouseDown (const MouseEvent& e)
 {
     draggingTempo = ! hostTempo && e.y > getHeight() - 32;
     tempoAtPress = processor.value ("tempo");
-    if (! draggingTempo)
+    if (draggingTempo)
+        processor.rememberForUndo();
+    else
         showPatterns();
 }
 
@@ -410,8 +689,10 @@ void PatternDisplay::showPatterns()
     menu.setLookAndFeel (&getLookAndFeel());
     menu.showMenuAsync (menuBelow (*this), [safe = SafePointer<PatternDisplay> (this)] (int result)
     {
-        if (safe != nullptr && result > 0)
-            safe->processor.setPattern (result - 1);
+        if (safe == nullptr || result == 0)
+            return;
+        safe->processor.rememberForUndo();
+        safe->processor.setPattern (result - 1, true);
     });
 }
 
@@ -422,10 +703,13 @@ void PatternDisplay::refresh()
     const float newBpm = newHost ? processor.displayBpm.load() : processor.value ("tempo");
     if (newPattern != pattern || newHost != hostTempo || std::abs (newBpm - bpm) > 0.04f)
     {
+        const bool moved = newPattern != pattern;
         pattern = newPattern;
         hostTempo = newHost;
         bpm = newBpm;
         repaint();
+        if (moved)
+            valueChanged();
     }
 }
 
@@ -608,10 +892,9 @@ void Keys::refresh()
 }
 
 //==============================================================================
-PresetDisplay::PresetDisplay (DimmaProcessor& p) : processor (p)
+PresetDisplay::PresetDisplay (DimmaProcessor& p) : Adjustable ("Preset"), processor (p)
 {
-    setTitle ("Preset");
-    setTooltip ("Choose a preset");
+    setTooltip ("Click to see all presets, yours included. Choosing the same one again puts it back as it was.");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
@@ -627,18 +910,17 @@ void PresetDisplay::paint (Graphics& g)
     g.drawText (name, area.removeFromLeft (w), Justification::centredLeft, true);
     g.setFont (Look::medium (13.0f));
     g.setColour (colour::label);
-    g.drawText (about, area.translated (0, 1), Justification::centredLeft, true);
+    g.drawText (modified ? String ("edited") : about, area.translated (0, 1), Justification::centredLeft, true);
 }
 
-void PresetDisplay::mouseDown (const MouseEvent&)
+void PresetDisplay::showPresets()
 {
     juce::PopupMenu menu;
     const auto& factory = factoryPresets();
     for (size_t i = 0; i < factory.size(); ++i)
         menu.addItem ((int) i + 1, presetTitle (factory[i]), true, String::fromUTF8 (factory[i].name) == name);
 
-    auto files = DimmaProcessor::presetFolder().findChildFiles (juce::File::findFiles, false, "*.dimma");
-    files.sort();
+    const auto files = DimmaProcessor::userPresets();
     if (! files.isEmpty())
     {
         menu.addColumnBreak();
@@ -668,20 +950,17 @@ void PresetDisplay::mouseDown (const MouseEvent&)
     });
 }
 
-void PresetDisplay::step (int direction)
-{
-    const int n = processor.getNumPrograms();
-    processor.rememberForUndo();
-    processor.loadFactoryPreset ((processor.getCurrentProgram() + direction + n) % n);
-}
-
 void PresetDisplay::refresh()
 {
-    if (name != processor.presetName || about != processor.presetAbout)
+    const auto newName = processor.presetName(), newAbout = processor.presetAbout();
+    const bool newModified = processor.isModified();
+    if (name != newName || about != newAbout || modified != newModified)
     {
-        name = processor.presetName;
-        about = processor.presetAbout;
+        name = newName;
+        about = newAbout;
+        modified = newModified;
         repaint();
+        valueChanged();
     }
 }
 
@@ -709,6 +988,33 @@ void Panel::setNote (const String& text)
         note = text;
         repaint (0, 0, getWidth(), 34);
     }
+}
+
+//==============================================================================
+void HintLine::show (const String& newTitle, const String& newText)
+{
+    if (title != newTitle || text != newText)
+    {
+        title = newTitle;
+        text = newText;
+        repaint();
+    }
+}
+
+void HintLine::paint (Graphics& g)
+{
+    auto area = getLocalBounds();
+    if (title.isNotEmpty())
+    {
+        const auto font = Look::semi (13.5f);
+        g.setFont (font);
+        g.setColour (colour::text);
+        g.drawText (title, area, Justification::centredLeft, false);
+        area.removeFromLeft ((int) juce::GlyphArrangement::getStringWidth (font, title) + 10);
+    }
+    g.setFont (Look::medium (13.5f));
+    g.setColour (colour::label);
+    g.drawText (text, area, Justification::centredLeft, true);
 }
 
 //==============================================================================
@@ -742,12 +1048,15 @@ void DimmaEditor::Content::paint (Graphics& g)
 
 DimmaEditor::DimmaEditor (DimmaProcessor& p)
     : AudioProcessorEditor (p), processor (p), fog (p), preset (p), pattern (p), steps (p),
-      trigger (p, "trigger", { "Pattern", "MIDI" }), open (p, "open", { "Close", "Open" }), keys (p)
+      trigger (p, "trigger", { "Pattern", "MIDI" }, "Pattern plays the steps while you hold a key. MIDI strikes the chord once for each key you press."),
+      open (p, "open", { "Close", "Open" }, "Open spreads the chord over more octaves."), keys (p)
 {
     setLookAndFeel (&look);
+    setWantsKeyboardFocus (true); // a click between the controls, then Tab, reaches them all
     addAndMakeVisible (content);
+    content.setInterceptsMouseClicks (false, true);
 
-    for (auto* c : std::initializer_list<juce::Component*> { &fog, &preset, &previousPreset, &nextPreset, &save, &undo, &randomiseAll })
+    for (auto* c : std::initializer_list<juce::Component*> { &fog, &preset, &previousPreset, &nextPreset, &save, &undo, &redo, &panic, &randomiseAll })
         content.addAndMakeVisible (c);
 
     addSection ("Rhythm", 5, std::nullopt, { { "rate", "Rate" }, { "swing", "Swing" }, { "gate", "Gate" }, { "accent", "Accent" }, { "prob", "Chance" } });
@@ -759,26 +1068,22 @@ DimmaEditor::DimmaEditor (DimmaProcessor& p)
     addSection ("Phaser", 2, Module::phaser, { { "phRate", "Rate" }, { "phDepth", "Depth" }, { "phFb", "Feedback" }, { "phMix", "Mix" } });
     addSection ("Delay", 3, Module::delay, { { "dlTime", "Time" }, { "dlFb", "Feedback" }, { "dlTone", "Tone" }, { "dlWow", "Wow" }, { "dlPing", "Ping-pong" }, { "dlMix", "Mix" } });
     addSection ("Reverb", 2, Module::reverb, { { "rvSize", "Size" }, { "rvDecay", "Decay" }, { "rvDamp", "Damping" }, { "rvMix", "Mix" } });
-    addSection ("Output", 1, std::nullopt, { { "dust", "Dust" }, { "volume", "Volume" } });
+    addSection ("Output", 2, std::nullopt, { { "lowCut", "Low cut" }, { "width", "Width" }, { "dust", "Dust" }, { "volume", "Volume" } });
 
-    for (auto* c : std::initializer_list<juce::Component*> { &pattern, &steps, &previousPattern, &nextPattern, &randomPattern, &generate, &trigger, &open, &keys })
+    for (auto* c : std::initializer_list<juce::Component*> { &pattern, &steps, &previousPattern, &nextPattern, &randomPattern, &generate, &trigger, &open, &keys, &hint })
         content.addAndMakeVisible (c);
 
-    previousPreset.onClick = [this] { preset.step (-1); };
-    nextPreset.onClick     = [this] { preset.step (1); };
+    previousPreset.onClick = [this] { processor.stepPreset (-1); };
+    nextPreset.onClick     = [this] { processor.stepPreset (1); };
     save.onClick           = [this] { savePreset(); };
     undo.onClick           = [this] { processor.undo(); };
     randomiseAll.onClick   = [this] { processor.randomiseAll(); };
-    undo.setTooltip ("Takes back the last preset, randomise or step edit");
-    randomiseAll.setTooltip ("New pattern, chord, sound and effects. Volume stays put.");
-
-    const auto stepPattern = [this] (int d) { processor.setPattern ((processor.patternIndex() + d + userPattern + 1) % (userPattern + 1)); };
-    previousPattern.onClick = [stepPattern] { stepPattern (-1); };
-    nextPattern.onClick     = [stepPattern] { stepPattern (1); };
+    redo.onClick           = [this] { processor.redo(); };
+    panic.onClick          = [this] { processor.panic(); };
+    previousPattern.onClick = [this] { pattern.adjust (-1); };
+    nextPattern.onClick     = [this] { pattern.adjust (1); };
     randomPattern.onClick   = [this] { processor.randomise (Module::rhythm); };
     generate.onClick        = [this] { processor.generatePattern(); };
-    randomPattern.setTooltip ("Pick one of the 64 patterns");
-    generate.setTooltip ("Make up a new pattern");
 
     layOut();
     timerCallback();
@@ -787,8 +1092,10 @@ DimmaEditor::DimmaEditor (DimmaProcessor& p)
 
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) baseWidth / baseHeight);
-    setResizeLimits (baseWidth * 6 / 10, baseHeight * 6 / 10, baseWidth * 2, baseHeight * 2);
-    const int w = saved >= baseWidth * 6 / 10 && saved <= baseWidth * 2 ? saved : baseWidth;
+    const auto scaled = [] (int size, float scale) { return juce::roundToInt ((float) size * scale); };
+    const int narrowest = scaled (baseWidth, smallestScale), widest = scaled (baseWidth, largestScale);
+    setResizeLimits (narrowest, scaled (baseHeight, smallestScale), widest, scaled (baseHeight, largestScale));
+    const int w = saved > 0 ? juce::jlimit (narrowest, widest, saved) : baseWidth;
     setSize (w, juce::roundToInt ((double) w * baseHeight / baseWidth));
     startTimerHz (40);
 }
@@ -813,7 +1120,7 @@ DimmaEditor::Section& DimmaEditor::addSection (const String& title, int columns,
     }
     if (module)
     {
-        s.dice = std::make_unique<DiceButton> ("Randomise " + title.toLowerCase());
+        s.dice = std::make_unique<DiceButton> ("Randomise " + title.toLowerCase(), "New settings for this panel only.");
         s.dice->onClick = [this, m = *module] { processor.randomise (m); };
         content.addAndMakeVisible (*s.dice);
     }
@@ -845,9 +1152,13 @@ void DimmaEditor::layOut()
     previousPreset.setBounds (780, 14, 30, 34);
     preset.setBounds (814, 14, 332, 34);
     nextPreset.setBounds (1150, 14, 30, 34);
-    save.setBounds (780, 54, 106, 26);
-    undo.setBounds (892, 54, 106, 26);
-    randomiseAll.setBounds (1004, 54, 176, 26);
+    int x = 780;
+    for (auto* b : { &save, &undo, &redo, &panic })
+    {
+        b->setBounds (x, 54, 64, 26);
+        x += 70;
+    }
+    randomiseAll.setBounds (x, 54, 1180 - x, 26);
 
     // Rhythm
     auto& rhythm = sections[0];
@@ -871,13 +1182,13 @@ void DimmaEditor::layOut()
             columns += sections[i].columns;
         const int panels = (int) (last - first + 1);
         const float cell = (float) (full - gap * (panels - 1) - 16 * panels) / (float) columns;
-        float x = (float) margin;
+        float from = (float) margin;
         for (size_t i = first; i <= last; ++i)
         {
             const float w = cell * (float) sections[i].columns + 16.0f;
-            const int left = juce::roundToInt (x), right = juce::roundToInt (x + w);
+            const int left = juce::roundToInt (from), right = juce::roundToInt (from + w);
             layOutSection (sections[i], { left, y, right - left, height });
-            x += w + (float) gap;
+            from += w + (float) gap;
         }
     };
     row (1, 2, 274, 140);
@@ -887,6 +1198,7 @@ void DimmaEditor::layOut()
     open.setBounds (chord.getRight() - 36 - 112, chord.getY() + 5, 108, 25);
 
     keys.setBounds (margin, 680, full, 64);
+    hint.setBounds (margin, 752, full - 20, 20);
 }
 
 void DimmaEditor::paint (Graphics& g) { g.fillAll (colour::ground); }
@@ -918,6 +1230,24 @@ void DimmaEditor::timerCallback()
     fog.refresh();
     sections[1].panel->setNote (chordText());
     undo.setEnabled (processor.canUndo());
+    redo.setEnabled (processor.canRedo());
+    updateHint();
+}
+
+void DimmaEditor::updateHint()
+{
+    // What the mouse is on, or else what the keyboard is on.
+    for (auto* c : { juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse(), juce::Component::getCurrentlyFocusedComponent() })
+        for (; c != nullptr && isParentOf (c); c = c->getParentComponent())
+            if (auto* client = dynamic_cast<juce::TooltipClient*> (c))
+                if (const auto text = client->getTooltip(); text.isNotEmpty())
+                {
+                    const auto title = c->getTitle().isNotEmpty() ? c->getTitle() : c->getName();
+                    hint.show (title == text ? String() : title, text);
+                    return;
+                }
+
+    hint.show ({}, "Drag a knob to turn it, with Shift for fine steps. Double-click to reset it. Click its value to type a new one.");
 }
 
 void DimmaEditor::savePreset()

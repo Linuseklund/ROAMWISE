@@ -155,8 +155,10 @@ struct Ladder
 
         switch (mode)
         {
-            case bandpass: return 3.2f * (y[1] - 2.0f * y[2] + y[3]);
-            case highpass: return u - 4.0f * y[0] + 6.0f * y[1] - 4.0f * y[2] + y[3];
+            // Bandpass and highpass throw away most of a chord, and grow with
+            // resonance where lowpass does not. Make up for both.
+            case bandpass: return 8.0f / (1.0f + 0.55f * k) * (y[1] - 2.0f * y[2] + y[3]);
+            case highpass: return 3.6f / (1.0f + 0.45f * k) * (u - 4.0f * y[0] + 6.0f * y[1] - 4.0f * y[2] + y[3]);
             default:       return y[3];
         }
     }
@@ -179,6 +181,7 @@ public:
         for (auto* s : { &drive, &mix, &tone })
             s->prepare (rate, 15.0f);
         dcCoeff = onePoleCoeff (12.0f, rate);
+        measureMakeUp();
         reset();
     }
 
@@ -201,12 +204,13 @@ public:
             tone.next();
             if ((i & 31) == 0)
                 updateTone();
+            const float level = makeUpFor (type, d);
 
             for (int c = 0; c < 2; ++c)
             {
                 auto& s = ch[c];
                 const float x = io[c][i];
-                float y = shape (x, d, s);
+                float y = shape (type, x, d, s) * level;
 
                 s.dc += dcCoeff * (y - s.dc);
                 y -= s.dc;
@@ -221,21 +225,17 @@ public:
 private:
     struct Channel { float dc = 0, lp1 = 0, lp2 = 0, held = 0, counter = 0; };
 
-    float shape (float x, float d, Channel& s) const noexcept
+    float shape (int kind, float x, float d, Channel& s) const noexcept
     {
-        switch (type)
+        switch (kind)
         {
             case tube:
             {
-                const float g = 1.0f + 22.0f * d * d;
                 constexpr float bias = 0.42f;
-                return (fastTanh (g * x + bias) - 0.39693f) * 1.15f / std::pow (g, 0.62f);
+                return fastTanh ((1.0f + 22.0f * d * d) * x + bias) - 0.39693f;
             }
             case fuzz:
-            {
-                const float g = 1.5f + 60.0f * d * d;
-                return clamp (g * x, -0.8f, 0.8f) * 0.85f / std::pow (g, 0.36f);
-            }
+                return clamp ((1.5f + 60.0f * d * d) * x, -0.8f, 0.8f);
             case crush:
             {
                 // The hold time is set in real time, so the grit sounds the
@@ -245,21 +245,56 @@ private:
                 if (s.counter >= hold)
                 {
                     s.counter -= hold;
-                    const float steps = std::exp2 (lerp (10.0f, 2.6f, d));
-                    s.held = std::round (x * steps) / steps;
+                    // Steps get finer towards silence, as in old samplers, so
+                    // a fading chord crumbles instead of being cut off.
+                    const float steps = std::exp2 (lerp (9.0f, 3.5f, d));
+                    const float r = std::round (std::sqrt (std::abs (x)) * steps) / steps;
+                    s.held = x < 0.0f ? -r * r : r * r;
                 }
                 return s.held;
             }
             default:
-            {
-                const float g = 1.0f + 14.0f * d * d;
-                return fastTanh (g * x) * 1.05f / std::pow (g, 0.66f);
-            }
+                return fastTanh ((1.0f + 14.0f * d * d) * x);
         }
+    }
+
+    // How loud each type is at each drive is measured once with a chord-like
+    // signal, so turning Drive changes the colour and not the level.
+    void measureMakeUp()
+    {
+        for (int kind = 0; kind < numTypes; ++kind)
+            for (size_t k = 0; k < makeUpPoints; ++k)
+            {
+                Channel s;
+                const float d = (float) k / (float) (makeUpPoints - 1);
+                double in = 0.0, out = 0.0, sum = 0.0;
+                constexpr int n = 8192;
+                for (int i = 0; i < n; ++i)
+                {
+                    const float t = (float) i / rate;
+                    const float fade = std::pow (10.0f, -0.9f * (float) i / (float) n); // chords die away
+                    const float x = 0.075f * fade * (sin01 (t * 130.8f) + sin01 (t * 155.6f + 0.3f) + sin01 (t * 196.0f + 0.6f) + sin01 (t * 233.1f + 0.8f));
+                    const float y = shape (kind, x, d, s);
+                    in += (double) (x * x);
+                    out += (double) (y * y);
+                    sum += (double) y;
+                }
+                out -= sum * sum / n;
+                makeUp[(size_t) kind][k] = (float) std::sqrt (in / std::max (1.0e-9, out));
+            }
+    }
+
+    float makeUpFor (int kind, float d) const noexcept
+    {
+        const float x = clamp (d, 0.0f, 1.0f) * (float) (makeUpPoints - 1);
+        const auto  i = std::min ((size_t) x, makeUpPoints - 2);
+        return lerp (makeUp[(size_t) kind][i], makeUp[(size_t) kind][i + 1], x - (float) i);
     }
 
     void updateTone() noexcept { toneCoeff = onePoleCoeff (tone.value, rate); }
 
+    static constexpr size_t makeUpPoints = 17;
+    std::array<std::array<float, makeUpPoints>, numTypes> makeUp {};
     float rate = 48000.0f, dcCoeff = 0.0f, toneCoeff = 1.0f;
     Channel ch[2];
 };
@@ -270,6 +305,8 @@ class Phaser
 public:
     Smoothed depth, feedback, mix;
     float rateHz = 0.2f;
+
+    void restartLfo() noexcept { phase = 0.0f; }
 
     void prepare (float sampleRate)
     {
@@ -345,6 +382,8 @@ public:
         for (auto* s : { &feedback, &tone, &wow, &ping, &mix })
             s->prepare (sr, 20.0f);
         hpCoeff = onePoleCoeff (85.0f, sr);
+        riseCoeff = onePoleCoeff (30.0f, sr);
+        fallCoeff = onePoleCoeff (0.5f, sr);
         reset();
     }
 
@@ -354,12 +393,18 @@ public:
             std::fill (b.begin(), b.end(), 0.0f);
         for (auto* s : { &time, &feedback, &tone, &wow, &ping, &mix })
             s->snap();
-        lp[0] = lp[1] = hp[0] = hp[1] = 0.0f;
+        lp[0] = lp[1] = hp[0] = hp[1] = loudness = 0.0f;
         lpCoeff = onePoleCoeff (tone.value, sr);
     }
 
+    void restartWow() noexcept { wowPhase = 0.0f; flutterPhase = 0.3f; }
+
     void process (float* left, float* right, int n) noexcept
     {
+        // The first echo lands on the left and each one after is quieter, which
+        // on its own would tip the whole sound to the left.
+        const float tilt = std::pow (clamp (feedback.target, 0.45f, 1.0f), 0.5f * ping.target);
+
         for (int i = 0; i < n; ++i)
         {
             wowPhase     = frac (wowPhase + 0.61f / sr);
@@ -372,7 +417,16 @@ public:
             const float w      = wow.next();
             const float wobble = w * sr * (0.0016f * sin01 (wowPhase) + 0.00007f * sin01 (flutterPhase));
             const float base   = clamp (time.next() * sr, 32.0f, (float) (mask - 8));
-            const float fb = feedback.next(), p = ping.next(), m = mix.next();
+            const float p = ping.next(), m = mix.next();
+
+            // Feedback near or above 100% would end up louder than the playing.
+            // It is let go until the echoes reach a ceiling, then held there.
+            float fb = feedback.next();
+            if (fb > held)
+            {
+                const float full = std::min (1.0f, loudness / ceiling);
+                fb -= (fb - held) * full * full;
+            }
 
             float echo[2];
             for (int c = 0; c < 2; ++c)
@@ -383,6 +437,9 @@ public:
                 echo[c] = lp[c] - hp[c];
             }
 
+            const float now = std::max (std::abs (echo[0]), std::abs (echo[1]));
+            loudness += (now > loudness ? riseCoeff : fallCoeff) * (now - loudness);
+
             const float inL = left[i], inR = right[i];
             const float mono = 0.6f * (inL + inR);
 
@@ -392,25 +449,26 @@ public:
             const float toL = lerp (inL, mono, p) + keep * echo[0] + swap * echo[1];
             const float toR = inR * (1.0f - p)    + keep * echo[1] - swap * echo[0];
 
-            buffer[0][(size_t) write] = fastTanh (toL * 0.8f) * 1.29f;
-            buffer[1][(size_t) write] = fastTanh (toR * 0.8f) * 1.29f;
+            buffer[0][(size_t) write] = fastTanh (toL * drive) * (1.035f / drive);
+            buffer[1][(size_t) write] = fastTanh (toR * drive) * (1.035f / drive);
             write = (write + 1) & mask;
 
             const float dry = sin01 (0.25f + 0.25f * m * 0.75f), wet = sin01 (0.25f * m) * 1.1f;
-            left[i]  = inL * dry + echo[0] * wet;
-            right[i] = inR * dry + echo[1] * wet;
+            left[i]  = inL * dry + echo[0] * wet * tilt;
+            right[i] = inR * dry + echo[1] * wet / tilt;
         }
     }
 
     static constexpr float maxSeconds = 3.5f;
+    static constexpr float drive = 1.9f; // where the tape gives in
+    static constexpr float ceiling = 0.17f, held = 0.9f;
 
 private:
     float read (int c, float delay) const noexcept
     {
-        const float pos = (float) write - delay;
-        const float f0  = std::floor (pos);
-        const float t   = pos - f0;
-        const int   i   = (int) f0;
+        const int   whole = (int) delay;
+        const float t = 1.0f - (delay - (float) whole);
+        const int   i = write - whole - 1;
         const auto& b   = buffer[c];
         const float a = b[(size_t) ((i - 1) & mask)], y0 = b[(size_t) (i & mask)],
                     y1 = b[(size_t) ((i + 1) & mask)], d = b[(size_t) ((i + 2) & mask)];
@@ -425,6 +483,7 @@ private:
     int   mask = 0, write = 0;
     float sr = 48000.0f, wowPhase = 0.0f, flutterPhase = 0.3f;
     float lp[2] {}, hp[2] {}, lpCoeff = 1.0f, hpCoeff = 0.0f;
+    float loudness = 0.0f, riseCoeff = 0.0f, fallCoeff = 0.0f;
 };
 
 //==============================================================================
@@ -438,7 +497,7 @@ public:
     void prepare (float sampleRate)
     {
         sr = sampleRate;
-        for (size_t i = 0; i < 8; ++i)
+        for (size_t i = 0; i < numLines; ++i)
             line[i].assign ((size_t) (sr * lineMs[i] * 0.001f * maxSize) + 64, 0.0f);
         for (size_t i = 0; i < 4; ++i)
             for (auto& d : diffuser[i])
@@ -473,8 +532,8 @@ public:
     {
         const float dampCoeff = onePoleCoeff (dampHz, sr);
 
-        std::array<float, 8> gain;
-        for (size_t i = 0; i < 8; ++i)
+        std::array<float, numLines> gain;
+        for (size_t i = 0; i < numLines; ++i)
             gain[i] = std::pow (10.0f, -3.0f * lineMs[i] * 0.001f * size.value / decaySeconds);
 
         for (int n0 = 0; n0 < n; ++n0)
@@ -505,13 +564,13 @@ public:
                 w = (w + 1) % (int) diffuser[s][0].size();
             }
 
-            std::array<float, 8> out;
+            std::array<float, numLines> out;
             float sum = 0.0f;
-            for (size_t i = 0; i < 8; ++i)
+            for (size_t i = 0; i < numLines; ++i)
             {
                 const auto& l = line[i];
                 const int   len = (int) l.size();
-                const float wobble = sin01 (modPhase + (float) i * 0.125f) * 0.00012f * sr;
+                const float wobble = sin01 (modPhase * (float) (1 + i % 3) + (float) i * 0.37f) * 0.00035f * sr;
                 const float d  = clamp (lineMs[i] * 0.001f * sz * sr + wobble, 2.0f, (float) (len - 2));
                 const int   di = (int) d;
                 int a = lineWrite[i] - di;     if (a < 0) a += len;
@@ -523,15 +582,22 @@ public:
                 sum += out[i];
             }
 
-            for (size_t i = 0; i < 8; ++i)
+            for (size_t i = 0; i < numLines; ++i)
             {
-                line[i][(size_t) lineWrite[i]] = out[i] - 0.25f * sum + 0.35f * in[i & 1];
+                line[i][(size_t) lineWrite[i]] = out[i] - (2.0f / (float) numLines) * sum + 0.35f * in[i & 1];
                 if (++lineWrite[i] >= (int) line[i].size())
                     lineWrite[i] = 0;
             }
 
-            const float wetL = 0.62f * (out[0] - out[2] + out[4] - out[6] + 0.4f * (out[1] - out[5]));
-            const float wetR = 0.62f * (out[1] - out[3] + out[5] - out[7] + 0.4f * (out[2] - out[6]));
+            // in[] has been through the diffusers: it fills the gap before the long lines speak.
+            float wetL = 0.0f, wetR = 0.0f;
+            for (size_t i = 0; i < numLines; i += 4)
+            {
+                wetL += out[i] - out[i + 2];
+                wetR += out[i + 1] - out[i + 3];
+            }
+            wetL = 0.44f * wetL + 0.3f * in[0];
+            wetR = 0.44f * wetR + 0.3f * in[1];
             const float dry = sin01 (0.25f + 0.25f * m), wet = sin01 (0.25f * m);
             left[n0]  = left[n0]  * dry + wetL * wet;
             right[n0] = right[n0] * dry + wetR * wet;
@@ -539,19 +605,73 @@ public:
     }
 
     static constexpr float maxSize = 1.7f;
+    static constexpr size_t numLines = 16;
+
+    void restartWobble() noexcept { modPhase = 0.0f; }
 
 private:
-    static constexpr std::array<float, 8> lineMs { 31.7f, 37.9f, 43.3f, 48.1f, 55.9f, 63.7f, 72.1f, 84.7f };
+    static constexpr std::array<float, numLines> lineMs { 31.7f, 34.3f, 37.9f, 40.9f, 43.3f, 46.1f, 49.9f, 53.3f,
+                                                              57.1f, 61.3f, 65.9f, 70.1f, 74.9f, 80.3f, 86.1f, 92.9f };
     static constexpr std::array<float, 4> diffMs { 4.77f, 3.59f, 11.3f, 8.17f };
 
-    std::array<std::vector<float>, 8> line;
+    std::array<std::vector<float>, numLines> line;
     std::array<std::array<std::vector<float>, 2>, 4> diffuser;
     std::array<std::vector<float>, 2> pre;
-    std::array<float, 8> damp {};
-    std::array<int, 8> lineWrite {};
+    std::array<float, numLines> damp {};
+    std::array<int, numLines> lineWrite {};
     std::array<int, 4> diffWrite {};
     int   preWrite = 0;
     float hp[2] {}, hpCoeff = 0.0f, sr = 48000.0f, modPhase = 0.0f;
+};
+
+//==============================================================================
+// Halves the sample rate of the oscillators when they run faster than that.
+struct HalfBand
+{
+    static constexpr int taps = 47;
+    std::array<float, taps> z {};
+    int pos = 0;
+
+    static const std::array<float, taps>& kernel()
+    {
+        static const auto k = []
+        {
+            std::array<float, taps> h {};
+            float sum = 0.0f;
+            for (int i = 0; i < taps; ++i)
+            {
+                const float x = (float) (i - taps / 2);
+                const float w = 0.42f + 0.5f * std::cos (twoPi * x / (float) (taps + 1)) + 0.08f * std::cos (2.0f * twoPi * x / (float) (taps + 1));
+                h[(size_t) i] = w * (i == taps / 2 ? 0.46f : std::sin (pi * 0.46f * x) / (pi * x));
+                sum += h[(size_t) i];
+            }
+            for (auto& v : h)
+                v /= sum;
+            return h;
+        }();
+        return k;
+    }
+
+    void push (float x) noexcept
+    {
+        z[(size_t) pos] = x;
+        pos = pos + 1 == taps ? 0 : pos + 1;
+    }
+
+    float process (float a, float b) noexcept
+    {
+        push (a);
+        push (b);
+        const auto& h = kernel();
+        float y = 0.0f;
+        int j = pos;
+        for (int i = 0; i < taps; ++i)
+        {
+            y += h[(size_t) i] * z[(size_t) j];
+            j = j + 1 == taps ? 0 : j + 1;
+        }
+        return y;
+    }
 };
 
 //==============================================================================

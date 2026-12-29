@@ -38,7 +38,7 @@ struct EngineParams
 
     float reverbSize = 1, reverbDecay = 3, reverbDamp = 5000, reverbMix = 0;
 
-    float dust = 0, volume = 1;
+    float lowCut = 20, width = 1, dust = 0, volume = 1;
 };
 
 struct Transport
@@ -54,7 +54,16 @@ public:
     void reset();
     void process (const EngineParams&, const Transport&, const juce::MidiBuffer&, float* left, float* right, int numSamples);
 
+    // Bypassed: fades out, then keeps an ear on the keys so none get stuck.
+    void processBypassed (const EngineParams&, const Transport&, const juce::MidiBuffer&, float* left, float* right, int numSamples);
+
+    // Stops echoes, reverb and voices. Safe to call from any thread.
+    void silence() { silenceRequested = true; }
+
     int latencySamples() const { return latency; }
+
+    // Highest level since the last reset, before the output limiter.
+    float peakBeforeLimiter() const { return limiterInput; }
 
     // Read by the editor.
     std::atomic<int>      displayStep { -1 };
@@ -63,7 +72,7 @@ public:
 
 private:
     static constexpr int controlInterval = 16;
-    static constexpr int numHits = 12;
+    static constexpr int numHits = 16;
 
     struct Note
     {
@@ -71,6 +80,7 @@ private:
         std::array<float, 2> phaseA {}, phaseB {}, lastMod {};
         std::array<float, 7> superA {}, superB {};
         float pan = 0;
+        dsp::Random noise;
     };
 
     enum class Stage { attack, decay, release };
@@ -88,6 +98,7 @@ private:
         float releaseCoeff = 0, cutoffG = -1;
         float subPhase = 0, subRatio = 0;
         dsp::Ladder filter[2];
+        dsp::HalfBand halfBand[2][2]; // stage, side
         uint32_t age = 0;
     };
 
@@ -95,11 +106,16 @@ private:
     void  noteOn (int note, int velocity, int samplePos);
     void  noteOff (int note);
     void  releaseKey (int note);
-    void  strike (float level, float accent, const Chord&, int midiNote, int gateSamples);
+    void  chokeAll (float seconds);
+    void  strike (float level, float accent, const Chord&, int subNote, int midiNote, int gateSamples);
+    void  strikeKeys();
+    void  clearTails();
+    void  restartMovement();
     void  strikePattern (int stepLevel);
     void  fireStep (int64_t step);
     Chord heldChord() const;
     int   lowestKey() const;
+    bool  anyKeyIsNew() const;
     void  publishChord (const Chord&, int root);
 
     double stepStart (int64_t step) const;
@@ -125,20 +141,26 @@ private:
     // Keys
     std::array<int, 128> velocity {};      // 0 when not sounding
     std::array<bool, 128> keyDown {};
+    std::array<int64_t, 128> pressedAt {}; // in samples since reset
+    int64_t now = 0;
     bool sustain = false;
     int  numHeld = 0;
+
+    // MIDI trigger: keys that go down together make one chord
+    int  groupRoot = -1, groupVelocity = 0, samplesSinceGroup = 1 << 28;
+    bool groupPending = false;
 
     // Clock
     double blockPpq = 0, ppqPerSample = 0, expectedPpq = 0, freePpq = 0;
     double lastStepBeats = 0, lastSwing = -1;
     bool   wasPlaying = false;
+    bool   freeRunning = false;            // pattern started by a key, with no transport
     int64_t nextStep = 0;
     int    lastStepLevel = 0;
     bool   lastStepStruck = false;
     Chord  lastChord;
     int    samplesSinceStep = 1 << 28;
     int    pendingStrike = -1;             // countdown in samples
-    int    lastRoot = 60, lastVelocity = 100;
 
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
     std::vector<float> scratch[2];
@@ -147,6 +169,9 @@ private:
     dsp::TapeDelay  delay;
     dsp::Reverb     reverb;
     dsp::Dust       dust;
-    float dc[2] {}, dcCoeff = 0;
+    float dc[2] {}, dcCoeff = 0, cut1[2] {}, cut2[2] {}, limiterInput = 0, lastPeak = 0;
+    dsp::Smoothed lowCut, width;
+    std::atomic<bool> silenceRequested { false };
+    bool  bypassed = false;
 };
 } // namespace dimma

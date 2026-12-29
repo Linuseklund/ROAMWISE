@@ -11,7 +11,28 @@
 namespace dimma
 {
 //==============================================================================
-// Label, dial and value in one. Choices also open as a menu from the value.
+// Something that is not a knob but can still be set from the keyboard and read
+// out by a screen reader. The mouse never takes the keyboard away from the
+// host, so space still starts and stops the transport.
+class Adjustable : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit Adjustable (const juce::String& title);
+    virtual juce::String valueText() const = 0;
+    virtual void adjust (int direction) = 0; // arrow keys
+    virtual void open() {}                   // return
+    bool keyPressed (const juce::KeyPress&) override;
+    void paintOverChildren (juce::Graphics&) override;
+    void focusGained (FocusChangeType) override { repaint(); }
+    void focusLost (FocusChangeType) override   { repaint(); }
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+protected:
+    void valueChanged(); // call when valueText() has something new to say
+};
+
+//==============================================================================
+// Label, dial and value in one. Drag the dial, or click the value to type it;
+// choices open as a menu instead.
 class Knob final : public juce::Slider
 {
 public:
@@ -22,15 +43,29 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    void focusGained (FocusChangeType) override { repaint(); }
+    void focusLost (FocusChangeType) override   { repaint(); }
+    void resized() override {}
 
 private:
     bool overValue (juce::Point<int> p) const { return p.y > getHeight() - 22; }
     void showChoices();
+    void typeValue();
+    void finishTyping (bool keep);
+    void nudge (double proportion);
 
+    DimmaProcessor& processor;
     juce::String caption;
     juce::RangedAudioParameter& param;
     juce::AudioParameterChoice* choices;
-    bool menuPress = false;
+    bool menuPress = false, dragging = false, backToKnob = false;
+    double dragPosition = 0.0;
+    juce::Point<float> lastMouse;
+    std::unique_ptr<ScopedDragNotification> gesture;
+    std::unique_ptr<juce::TextEditor> typing;
     std::unique_ptr<APVTS::SliderAttachment> attachment;
 };
 
@@ -38,14 +73,14 @@ private:
 class TextButton final : public juce::Button
 {
 public:
-    explicit TextButton (const juce::String& name) : Button (name) {}
+    TextButton (const juce::String& name, const juce::String& hint) : Button (name) { setMouseClickGrabsKeyboardFocus (false); setTooltip (hint); }
     void paintButton (juce::Graphics&, bool over, bool down) override;
 };
 
 class ArrowButton final : public juce::Button
 {
 public:
-    ArrowButton (const juce::String& name, bool pointsRight) : Button (name), right (pointsRight) {}
+    ArrowButton (const juce::String& name, bool pointsRight) : Button (name), right (pointsRight) { setMouseClickGrabsKeyboardFocus (false); setTooltip (name); }
     void paintButton (juce::Graphics&, bool over, bool down) override;
 private:
     bool right;
@@ -54,28 +89,35 @@ private:
 class DiceButton final : public juce::Button
 {
 public:
-    explicit DiceButton (const juce::String& name) : Button (name) { setTooltip (name); }
+    DiceButton (const juce::String& name, const juce::String& hint) : Button (name) { setMouseClickGrabsKeyboardFocus (false); setTooltip (hint); }
     void paintButton (juce::Graphics&, bool over, bool down) override;
 };
 
 // Two or more words side by side, one of them lit. A bool or a choice.
-class Selector final : public juce::Component
+class Selector final : public Adjustable
 {
 public:
-    Selector (DimmaProcessor&, const juce::String& id, juce::StringArray options);
+    Selector (DimmaProcessor&, const juce::String& id, juce::StringArray options, const juce::String& hint);
+    juce::String valueText() const override { return options[selected]; }
+    void adjust (int direction) override { choose (selected + direction); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
 private:
+    void choose (int index);
+    DimmaProcessor& processor;
     juce::StringArray options;
     int selected = 0;
     juce::ParameterAttachment attachment;
 };
 
 //==============================================================================
-class StepGrid final : public juce::Component, public juce::SettableTooltipClient
+class StepGrid final : public Adjustable
 {
 public:
     explicit StepGrid (DimmaProcessor&);
+    juce::String valueText() const override;
+    void adjust (int direction) override;
+    bool keyPressed (const juce::KeyPress&) override;
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -85,13 +127,16 @@ private:
     int indexAt (juce::Point<float>) const;
     DimmaProcessor& processor;
     Steps steps {};
-    int playing = -1, paintLevel = 0, lastPainted = -1;
+    int playing = -1, paintLevel = 0, lastPainted = -1, cursor = 0;
 };
 
-class PatternDisplay final : public juce::Component, public juce::SettableTooltipClient
+class PatternDisplay final : public Adjustable
 {
 public:
     explicit PatternDisplay (DimmaProcessor&);
+    juce::String valueText() const override;
+    void adjust (int direction) override;
+    void open() override { showPatterns(); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -151,17 +196,21 @@ private:
 };
 
 //==============================================================================
-class PresetDisplay final : public juce::Component, public juce::SettableTooltipClient
+class PresetDisplay final : public Adjustable
 {
 public:
     explicit PresetDisplay (DimmaProcessor&);
+    juce::String valueText() const override { return name + (modified ? ", edited" : ""); }
+    void adjust (int direction) override { processor.stepPreset (direction); }
+    void open() override { showPresets(); }
     void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override { showPresets(); }
     void refresh();
-    void step (int direction);
 private:
+    void showPresets();
     DimmaProcessor& processor;
     juce::String name, about;
+    bool modified = false;
 };
 
 //==============================================================================
@@ -175,6 +224,17 @@ private:
     juce::String heading, note;
 };
 
+// One line at the bottom that explains whatever the mouse is on.
+class HintLine final : public juce::Component
+{
+public:
+    HintLine() { setInterceptsMouseClicks (false, false); setAccessible (false); }
+    void paint (juce::Graphics&) override;
+    void show (const juce::String& newTitle, const juce::String& newText);
+private:
+    juce::String title, text;
+};
+
 class DimmaEditor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -183,7 +243,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int baseWidth = 1200, baseHeight = 762;
+    static constexpr int baseWidth = 1200, baseHeight = 782;
+    static constexpr float smallestScale = 0.8f, largestScale = 2.0f;
 
 private:
     struct Content final : public juce::Component
@@ -206,24 +267,30 @@ private:
     void layOut();
     void savePreset();
     juce::String chordText() const;
+    void updateHint();
 
     DimmaProcessor& processor;
     Look look;
     Content content;
-    juce::TooltipWindow tooltips { this, 700 };
 
     FogDisplay fog;
     PresetDisplay preset;
     ArrowButton previousPreset { "Previous preset", false }, nextPreset { "Next preset", true };
-    TextButton save { "Save" }, undo { "Undo" }, randomiseAll { "Randomise all" };
+    TextButton save { "Save", "Keep this sound as a preset file in Documents, Dimma Presets." },
+               undo { "Undo", "Takes back the last thing you changed. Reaches a hundred steps back." },
+               redo { "Redo", "Puts back what Undo took away." },
+               panic { "Panic", "Stops all sound at once, echoes and reverb included." },
+               randomiseAll { "Randomise all", "New pattern, chord, sound and effects. Leaves rate, chance, trigger, dust, low cut, width and volume alone." };
 
     std::deque<Section> sections;
     PatternDisplay pattern;
     StepGrid steps;
     ArrowButton previousPattern { "Previous pattern", false }, nextPattern { "Next pattern", true };
-    TextButton randomPattern { "Random" }, generate { "Generate" };
+    TextButton randomPattern { "Random", "Picks one of the 64 patterns." },
+               generate { "Generate", "Makes up a new pattern on the spot." };
     Selector trigger, open;
     Keys keys;
+    HintLine hint;
     std::unique_ptr<juce::FileChooser> chooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DimmaEditor)

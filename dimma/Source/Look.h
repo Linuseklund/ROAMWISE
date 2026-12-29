@@ -27,8 +27,6 @@ public:
     juce::Font getPopupMenuFont() override { return medium (15.0f); }
     void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
     void drawPopupMenuSectionHeader (juce::Graphics&, const juce::Rectangle<int>&, const juce::String&) override;
-    juce::Rectangle<int> getTooltipBounds (const juce::String&, juce::Point<int>, juce::Rectangle<int>) override;
     void drawCornerResizer (juce::Graphics&, int width, int height, bool over, bool dragging) override;
-    void drawTooltip (juce::Graphics&, const juce::String&, int width, int height) override;
 };
 } // namespace dimma

@@ -19,7 +19,7 @@ struct Pattern
 inline constexpr std::array<Pattern, 64> patterns {{
     // Space for the echo to work in
     { "One hit",         "#..............." },
-    { "Dotted",          "#..+..+..+..+..." },
+    { "Slow answer",     "#.......-..+...." },
     { "Late one",        "..........#....." },
     { "Off one",         "..#............." },
     { "Two halves",      "#.......+......." },
@@ -46,10 +46,10 @@ inline constexpr std::array<Pattern, 64> patterns {{
     { "Offbeat ghosts",  "-.#.-.#.-.#.-.#." },
 
     // Threes against four
-    { "Dotted late",     "..#..+..+..+..+." },
-    { "Dotted lean",     ".#..+..+..+..+.." },
-    { "Dotted ghosts",   "#.-+.-+.-+.-+.-." },
-    { "Dotted turn",     "#..+..+..+..#.+." },
+    { "Every third",     "#..+..+..+..+..." },
+    { "Thirds lean",     ".#..+..+..+..+.." },
+    { "Thirds, ghosts",   "#.-+.-+.-+.-+.-." },
+    { "Thirds turn",     "#..+..+..+..#.+." },
     { "Three three two", "#..+..+.#..+..+." },
     { "Three two three", "#..+.+..#..+.+.." },
     { "Clave three",     "#..+..+...+.+..." },
