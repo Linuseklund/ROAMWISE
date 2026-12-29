@@ -1102,11 +1102,32 @@ juce::String phoneData()
     return js << "],\n};\n";
 }
 
+// Computers do not all round the last digit the same way.
+bool sameButForRounding (const std::string& a, const std::string& b)
+{
+    const char *x = a.c_str(), *y = b.c_str();
+    while (*x != 0 && *y != 0)
+    {
+        if (std::isdigit ((unsigned char) *x) && std::isdigit ((unsigned char) *y))
+        {
+            char *endX = nullptr, *endY = nullptr;
+            const double p = std::strtod (x, &endX), q = std::strtod (y, &endY);
+            if (std::abs (p - q) > 1.0e-5 * juce::jmax (1.0, std::abs (q)))
+                return false;
+            x = endX;
+            y = endY;
+        }
+        else if (*x++ != *y++)
+            return false;
+    }
+    return *x == *y;
+}
+
 void testPhone()
 {
     std::cout << "\nPhone app\n";
     const juce::File written (DIMMA_SOURCE_DIR "/Mobile/web/data.js");
-    check (written.loadFileAsString().removeCharacters ("\r") == phoneData(), "its list of settings and presets matches the plug-in");
+    check (sameButForRounding (written.loadFileAsString().removeCharacters ("\r").toStdString(), phoneData().toStdString()), "its list of settings and presets matches the plug-in");
 
     {
         auto* core = dimmaCreate();
