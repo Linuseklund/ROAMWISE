@@ -1,0 +1,933 @@
+#include "PluginEditor.h"
+
+#include "DimmaFontsData.h"
+#include "Presets.h"
+
+namespace dimma
+{
+using juce::Colour;
+using juce::Graphics;
+using juce::Justification;
+using juce::MouseEvent;
+using juce::String;
+
+//==============================================================================
+namespace
+{
+juce::Typeface::Ptr typeface (bool semi)
+{
+    static const auto m = juce::Typeface::createSystemTypefaceFor (DimmaFonts::BarlowMedium_ttf, DimmaFonts::BarlowMedium_ttfSize);
+    static const auto s = juce::Typeface::createSystemTypefaceFor (DimmaFonts::BarlowSemiBold_ttf, DimmaFonts::BarlowSemiBold_ttfSize);
+    return semi ? s : m;
+}
+
+juce::PopupMenu::Options menuBelow (juce::Component& c)
+{
+    return juce::PopupMenu::Options().withTargetComponent (c).withParentComponent (c.getTopLevelComponent());
+}
+
+String presetTitle (const Preset& p) { return String::fromUTF8 (p.name) + "   " + String::fromUTF8 (p.about); }
+} // namespace
+
+Look::Look()
+{
+    setDefaultSansSerifTypeface (typeface (false));
+    setColour (juce::PopupMenu::backgroundColourId, colour::raised);
+    setColour (juce::PopupMenu::textColourId, colour::text);
+    setColour (juce::PopupMenu::headerTextColourId, colour::label);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, colour::sea);
+    setColour (juce::PopupMenu::highlightedTextColourId, colour::ground);
+}
+
+juce::Font Look::medium (float size) { return juce::Font (juce::FontOptions (typeface (false)).withPointHeight (size)); }
+juce::Font Look::semi (float size)   { return juce::Font (juce::FontOptions (typeface (true)).withPointHeight (size)); }
+
+void Look::drawPopupMenuBackground (Graphics& g, int, int) { g.fillAll (colour::raised); }
+
+juce::Rectangle<int> Look::getTooltipBounds (const String& tip, juce::Point<int> pos, juce::Rectangle<int> area)
+{
+    const int w = (int) juce::GlyphArrangement::getStringWidth (medium (13.0f), tip) + 20, h = 26;
+    return juce::Rectangle<int> (pos.x + 12, pos.y + 18, w, h).constrainedWithin (area);
+}
+
+void Look::drawCornerResizer (Graphics& g, int w, int h, bool over, bool dragging)
+{
+    g.setColour (over || dragging ? colour::lamp : colour::track);
+    for (float d : { 5.0f, 9.0f })
+        g.drawLine ((float) w - 3.0f - d, (float) h - 3.0f, (float) w - 3.0f, (float) h - 3.0f - d, 1.5f);
+}
+
+void Look::drawTooltip (Graphics& g, const String& tip, int w, int h)
+{
+    g.fillAll (colour::text);
+    g.setColour (colour::ground);
+    g.setFont (medium (13.0f));
+    g.drawText (tip, 0, 0, w, h, Justification::centred);
+}
+
+//==============================================================================
+Knob::Knob (DimmaProcessor& p, const String& id, const String& label)
+    : Slider (RotaryHorizontalVerticalDrag, NoTextBox), caption (label),
+      param (*p.apvts.getParameter (id)), choices (dynamic_cast<juce::AudioParameterChoice*> (&param))
+{
+    setTitle (param.getName (64));
+    setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+    setMouseDragSensitivity (choices != nullptr ? 160 : 220);
+    setScrollWheelEnabled (true);
+    attachment = std::make_unique<APVTS::SliderAttachment> (p.apvts, id, *this);
+}
+
+void Knob::paint (Graphics& g)
+{
+    const bool active = isMouseButtonDown() && ! menuPress;
+    const auto area = getLocalBounds().toFloat();
+
+    g.setFont (Look::medium (13.0f));
+    g.setColour (colour::label);
+    g.drawText (caption, getLocalBounds().removeFromTop (17), Justification::centred, false);
+
+    const juce::Point<float> centre (area.getCentreX(), 17.0f + 29.0f);
+    const auto  params = getRotaryParameters();
+    const float pos    = (float) valueToProportionOfLength (getValue());
+    const float angle  = juce::jmap (pos, params.startAngleRadians, params.endAngleRadians);
+
+    // Settings that go both ways are drawn from the middle.
+    const float zero = getMinimum() < 0.0 && getMaximum() > 0.0 && juce::exactlyEqual (-getMinimum(), getMaximum())
+                         ? juce::jmap (0.5f, params.startAngleRadians, params.endAngleRadians) : params.startAngleRadians;
+
+    constexpr float arcRadius = 24.0f;
+    const juce::PathStrokeType stroke (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::butt);
+
+    juce::Path track;
+    track.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f, params.startAngleRadians, params.endAngleRadians, true);
+    g.setColour (colour::track);
+    g.strokePath (track, stroke);
+
+    juce::Path arc;
+    arc.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f, juce::jmin (zero, angle), juce::jmax (zero, angle), true);
+    g.setColour (active ? colour::lamp : colour::sea);
+    g.strokePath (arc, stroke);
+
+    const auto body = juce::Rectangle<float> (36.0f, 36.0f).withCentre (centre);
+    g.setGradientFill ({ colour::raised.brighter (isMouseOver() ? 0.16f : 0.08f), 0.0f, body.getY(), colour::raised.darker (0.25f), 0.0f, body.getBottom(), false });
+    g.fillEllipse (body);
+
+    juce::Path pointer;
+    pointer.addRoundedRectangle (-1.25f, -15.5f, 2.5f, 9.0f, 1.25f);
+    g.setColour (active ? colour::lamp : colour::text);
+    g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (centre));
+
+    auto valueArea = getLocalBounds().removeFromBottom (20);
+    const auto text = param.getCurrentValueAsText();
+    g.setFont (Look::semi (13.0f));
+    g.setColour (active ? colour::lamp : colour::text);
+
+    if (choices != nullptr)
+    {
+        // A small caret says "this opens".
+        const float w = juce::GlyphArrangement::getStringWidth (Look::semi (13.0f), text);
+        const float x = area.getCentreX() + w * 0.5f + 1.0f, y = (float) valueArea.getCentreY() - 1.0f;
+        g.drawText (text, valueArea.translated (-4, 0), Justification::centred, false);
+        juce::Path caret;
+        caret.addTriangle (x, y, x + 7.0f, y, x + 3.5f, y + 4.5f);
+        g.setColour (colour::label);
+        g.fillPath (caret);
+    }
+    else
+        g.drawText (text, valueArea, Justification::centred, false);
+}
+
+void Knob::mouseMove (const MouseEvent& e)
+{
+    setMouseCursor (choices != nullptr && overValue (e.getPosition()) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+    Slider::mouseMove (e);
+}
+
+void Knob::mouseDown (const MouseEvent& e)
+{
+    menuPress = choices != nullptr && (overValue (e.getPosition()) || e.mods.isPopupMenu());
+    if (menuPress)
+        showChoices();
+    else
+        Slider::mouseDown (e);
+    repaint();
+}
+
+void Knob::mouseDrag (const MouseEvent& e)
+{
+    if (! menuPress)
+        Slider::mouseDrag (e);
+}
+
+void Knob::mouseUp (const MouseEvent& e)
+{
+    if (! menuPress)
+        Slider::mouseUp (e);
+    menuPress = false;
+    repaint();
+}
+
+void Knob::showChoices()
+{
+    juce::PopupMenu menu;
+    for (int i = 0; i < choices->choices.size(); ++i)
+        menu.addItem (i + 1, choices->choices[i], true, i == choices->getIndex());
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.showMenuAsync (menuBelow (*this), [safe = SafePointer<Knob> (this)] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->setValue (result - 1, juce::sendNotificationSync);
+    });
+}
+
+//==============================================================================
+void TextButton::paintButton (Graphics& g, bool over, bool down)
+{
+    const float alpha = isEnabled() ? 1.0f : 0.4f;
+    g.setColour ((down ? colour::lamp : over ? colour::raised.brighter (0.15f) : colour::raised).withMultipliedAlpha (alpha));
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
+    g.setColour ((down ? colour::ground : colour::text).withMultipliedAlpha (alpha));
+    g.setFont (Look::semi (13.5f));
+    g.drawText (getName(), getLocalBounds(), Justification::centred, false);
+}
+
+void ArrowButton::paintButton (Graphics& g, bool over, bool down)
+{
+    g.setColour (down ? colour::lamp : over ? colour::raised.brighter (0.15f) : colour::raised);
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
+
+    const auto c = getLocalBounds().toFloat().getCentre();
+    const float s = right ? 1.0f : -1.0f;
+    juce::Path chevron;
+    chevron.startNewSubPath (c.x - 2.5f * s, c.y - 5.0f);
+    chevron.lineTo (c.x + 2.5f * s, c.y);
+    chevron.lineTo (c.x - 2.5f * s, c.y + 5.0f);
+    g.setColour (down ? colour::ground : colour::text);
+    g.strokePath (chevron, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+void DiceButton::paintButton (Graphics& g, bool over, bool down)
+{
+    const auto die = juce::Rectangle<float> (16.0f, 16.0f).withCentre (getLocalBounds().toFloat().getCentre());
+    g.setColour (down ? colour::lamp : over ? colour::text : colour::label);
+    g.fillRoundedRectangle (die, 3.5f);
+    g.setColour (colour::panel);
+    for (auto offset : { juce::Point<float> (-4.0f, -4.0f), { 4.0f, -4.0f }, { 0.0f, 0.0f }, { -4.0f, 4.0f }, { 4.0f, 4.0f } })
+        g.fillEllipse (juce::Rectangle<float> (3.0f, 3.0f).withCentre (die.getCentre() + offset));
+}
+
+Selector::Selector (DimmaProcessor& p, const String& id, juce::StringArray items)
+    : options (std::move (items)),
+      attachment (*p.apvts.getParameter (id), [this] (float v) { selected = juce::roundToInt (v); repaint(); })
+{
+    setTitle (p.apvts.getParameter (id)->getName (64));
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    attachment.sendInitialUpdate();
+}
+
+void Selector::paint (Graphics& g)
+{
+    g.setColour (colour::well);
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
+    const float w = (float) getWidth() / (float) options.size();
+    for (int i = 0; i < options.size(); ++i)
+    {
+        const auto r = juce::Rectangle<float> ((float) i * w, 0.0f, w, (float) getHeight()).reduced (2.0f);
+        if (i == selected)
+        {
+            g.setColour (colour::sea);
+            g.fillRoundedRectangle (r, 2.0f);
+        }
+        g.setColour (i == selected ? colour::ground : colour::label);
+        g.setFont (Look::semi (12.5f));
+        g.drawText (options[i], r, Justification::centred, false);
+    }
+}
+
+void Selector::mouseDown (const MouseEvent& e)
+{
+    const int i = juce::jlimit (0, options.size() - 1, e.x * options.size() / juce::jmax (1, getWidth()));
+    attachment.setValueAsCompleteGesture ((float) i);
+}
+
+//==============================================================================
+StepGrid::StepGrid (DimmaProcessor& p) : processor (p)
+{
+    setTitle ("Steps");
+    setTooltip ("Click to cycle accent, normal, ghost, off. Drag to paint. Right-click to clear.");
+    steps = p.currentSteps();
+}
+
+juce::Rectangle<float> StepGrid::cell (int index) const
+{
+    constexpr float gap = 5.0f, beatGap = 13.0f;
+    const float w = ((float) getWidth() - 12.0f * gap - 3.0f * beatGap) / 16.0f;
+    return { (float) index * (w + gap) + (float) (index / 4) * (beatGap - gap), 0.0f, w, (float) getHeight() - 20.0f };
+}
+
+int StepGrid::indexAt (juce::Point<float> p) const
+{
+    for (int i = 0; i < numSteps; ++i)
+        if (p.x < cell (i).getRight() + 2.5f)
+            return i;
+    return numSteps - 1;
+}
+
+void StepGrid::paint (Graphics& g)
+{
+    for (int i = 0; i < numSteps; ++i)
+    {
+        const auto r = cell (i);
+        const int  level = steps[(size_t) i];
+        const bool now = i == playing;
+
+        g.setColour (now && level == stepOff ? colour::track : colour::well);
+        g.fillRoundedRectangle (r, 3.0f);
+
+        if (level != stepOff)
+        {
+            const float height = level == stepAccent ? 1.0f : level == stepNormal ? 0.64f : 0.26f;
+            const float alpha  = level == stepAccent ? 1.0f : level == stepNormal ? 0.78f : 0.55f;
+            const auto  bar = r.withTop (r.getBottom() - r.getHeight() * height);
+            g.setColour (now ? colour::lamp : colour::sea.withAlpha (alpha));
+            g.fillRoundedRectangle (bar, 3.0f);
+        }
+
+        g.setFont (i % 4 == 0 ? Look::semi (12.5f) : Look::medium (12.5f));
+        g.setColour (now ? colour::lamp : i % 4 == 0 ? colour::text : colour::label);
+        g.drawText (String (i + 1), juce::Rectangle<float> (r.getX() - 4.0f, r.getBottom() + 3.0f, r.getWidth() + 8.0f, 17.0f), Justification::centred, false);
+    }
+}
+
+void StepGrid::mouseDown (const MouseEvent& e)
+{
+    const int i = indexAt (e.position);
+    const int level = steps[(size_t) i];
+    paintLevel = e.mods.isPopupMenu() || level == stepGhost ? stepOff : level == stepOff ? stepAccent : level - 1;
+    lastPainted = i;
+    processor.rememberForUndo();
+    processor.setStep (i, paintLevel);
+    refresh();
+}
+
+void StepGrid::mouseDrag (const MouseEvent& e)
+{
+    const int i = indexAt (e.position);
+    if (i != lastPainted)
+    {
+        lastPainted = i;
+        processor.setStep (i, paintLevel);
+        refresh();
+    }
+}
+
+void StepGrid::refresh()
+{
+    const auto newSteps = processor.currentSteps();
+    const int  step = processor.engine.displayStep;
+    if (newSteps != steps || step != playing)
+    {
+        steps = newSteps;
+        playing = step;
+        repaint();
+    }
+}
+
+//==============================================================================
+PatternDisplay::PatternDisplay (DimmaProcessor& p) : processor (p)
+{
+    setTitle ("Pattern");
+    setTooltip ("Click for all patterns. Without a host tempo, drag the BPM.");
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void PatternDisplay::paint (Graphics& g)
+{
+    g.setColour (colour::well);
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
+
+    auto area = getLocalBounds().reduced (12, 9);
+    const bool own = pattern == userPattern;
+
+    auto top = area.removeFromTop (area.getHeight() - 20);
+    g.setFont (Look::semi (30.0f));
+    g.setColour (colour::sea);
+    g.drawText (own ? String::fromUTF8 ("\xe2\x80\x93") : String (pattern + 1).paddedLeft ('0', 2), top.removeFromLeft (46), Justification::centredLeft, false);
+    g.setFont (Look::semi (16.0f));
+    g.setColour (colour::text);
+    g.drawFittedText (own ? String ("Your own") : String (patterns[(size_t) juce::jlimit (0, userPattern - 1, pattern)].name),
+                      top, Justification::centredLeft, 1);
+
+    g.setFont (Look::medium (13.0f));
+    g.setColour (draggingTempo ? colour::lamp : colour::label);
+    g.drawText ((hostTempo ? "Host  " : "Free  ") + String (bpm, 1) + " BPM", area, Justification::centredLeft, false);
+}
+
+void PatternDisplay::mouseDown (const MouseEvent& e)
+{
+    draggingTempo = ! hostTempo && e.y > getHeight() - 32;
+    tempoAtPress = processor.value ("tempo");
+    if (! draggingTempo)
+        showPatterns();
+}
+
+void PatternDisplay::mouseDrag (const MouseEvent& e)
+{
+    if (draggingTempo)
+        processor.setValue ("tempo", tempoAtPress + (float) (e.getDistanceFromDragStartX() - e.getDistanceFromDragStartY()) * 0.25f);
+}
+
+void PatternDisplay::mouseUp (const MouseEvent&)
+{
+    draggingTempo = false;
+    repaint();
+}
+
+void PatternDisplay::showPatterns()
+{
+    juce::PopupMenu menu;
+    const std::pair<int, const char*> groups[] = { { 0, "Room for the echo" }, { 12, "Offbeats" }, { 24, "Against the beat" }, { 38, "Straight" }, { 50, "Broken" } };
+    for (int i = 0; i < userPattern; ++i)
+    {
+        for (auto& [start, title] : groups)
+            if (i == start)
+            {
+                if (i > 0)
+                    menu.addColumnBreak();
+                menu.addSectionHeader (title);
+            }
+        menu.addItem (i + 1, String (i + 1).paddedLeft ('0', 2) + "  " + patterns[(size_t) i].name, true, i == pattern);
+    }
+    menu.addSeparator();
+    menu.addItem (userPattern + 1, "Your own", true, pattern == userPattern);
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.showMenuAsync (menuBelow (*this), [safe = SafePointer<PatternDisplay> (this)] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->processor.setPattern (result - 1);
+    });
+}
+
+void PatternDisplay::refresh()
+{
+    const int  newPattern = processor.patternIndex();
+    const bool newHost = processor.hostHasTempo;
+    const float newBpm = newHost ? processor.displayBpm.load() : processor.value ("tempo");
+    if (newPattern != pattern || newHost != hostTempo || std::abs (newBpm - bpm) > 0.04f)
+    {
+        pattern = newPattern;
+        hostTempo = newHost;
+        bpm = newBpm;
+        repaint();
+    }
+}
+
+//==============================================================================
+FogDisplay::FogDisplay (DimmaProcessor& p) : processor (p) { setInterceptsMouseClicks (false, false); }
+
+void FogDisplay::refresh()
+{
+    std::array<float, 4096> fresh;
+    for (int n = processor.readAnalyser (fresh.data(), (int) fresh.size()), i = 0; i < n; ++i)
+    {
+        history[(size_t) historyPos] = fresh[(size_t) i];
+        historyPos = (historyPos + 1) & (fftSize - 1);
+    }
+
+    for (int i = 0; i < fftSize; ++i)
+        work[(size_t) i] = history[(size_t) ((historyPos + i) & (fftSize - 1))];
+    std::fill (work.begin() + fftSize, work.end(), 0.0f);
+    window.multiplyWithWindowingTable (work.data(), (size_t) fftSize);
+    fft.performFrequencyOnlyForwardTransform (work.data(), true);
+
+    const double sampleRate = processor.getSampleRate() > 0.0 ? processor.getSampleRate() : 48000.0;
+    float loudest = 0.0f;
+    for (int i = 0; i < numPoints; ++i)
+    {
+        const auto binAt = [&] (int point) { return 45.0 * std::pow (12000.0 / 45.0, (double) point / numPoints) * fftSize / sampleRate; };
+        const int  a = juce::jlimit (1, fftSize / 2 - 1, (int) binAt (i));
+        const int  b = juce::jlimit (a + 1, fftSize / 2, (int) std::ceil (binAt (i + 1)));
+        float peak = 0.0f;
+        for (int bin = a; bin < b; ++bin)
+            peak = juce::jmax (peak, work[(size_t) bin]);
+
+        const float db = juce::Decibels::gainToDecibels (peak / (float) fftSize * 4.0f, -100.0f) + (float) i * 0.22f;
+        const float target = juce::jlimit (0.0f, 1.0f, juce::jmap (db, -62.0f, -6.0f, 0.0f, 1.0f));
+        auto& v = level[(size_t) i];
+        v += (target > v ? 0.6f : 0.14f) * (target - v);
+        loudest = juce::jmax (loudest, v);
+    }
+
+    if (++frame % 4 == 0)
+    {
+        std::rotate (banks.rbegin(), banks.rbegin() + 1, banks.rend());
+        for (int i = 0; i < numPoints; ++i) // each bank is a little softer than the sound that made it
+            banks[0][(size_t) i] = 0.25f * level[(size_t) juce::jmax (0, i - 1)] + 0.5f * level[(size_t) i] + 0.25f * level[(size_t) juce::jmin (numPoints - 1, i + 1)];
+        for (auto& bank : banks)
+            for (auto v : bank)
+                loudest = juce::jmax (loudest, v);
+
+        const bool nowQuiet = loudest < 0.004f;
+        if (! (quiet && nowQuiet))
+            repaint();
+        quiet = nowQuiet;
+    }
+    else if (! quiet || loudest >= 0.004f)
+        repaint();
+}
+
+void FogDisplay::paint (Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat();
+    const float base = area.getBottom() - 1.0f;
+
+    const auto curve = [&] (const Curve& c, float lift, float scale)
+    {
+        juce::Path path;
+        for (int i = 0; i < numPoints; ++i)
+        {
+            const float x = area.getX() + area.getWidth() * (float) i / (numPoints - 1);
+            const float y = base - lift - c[(size_t) i] * scale;
+            if (i == 0) path.startNewSubPath (x, y); else path.lineTo (x, y);
+        }
+        return path.createPathWithRoundedCorners (6.0f);
+    };
+
+    const float usable = area.getHeight() - 22.0f;
+    for (int b = numBanks - 1; b >= 0; --b)
+    {
+        const float age = (float) (b + 1) / (float) (numBanks + 1);
+        auto path = curve (banks[(size_t) b], age * 20.0f, usable * (1.0f - 0.35f * age));
+        g.setColour (colour::sea.withAlpha (0.34f * (1.0f - age)));
+        g.strokePath (path, juce::PathStrokeType (1.0f));
+        path.lineTo (area.getRight(), base);
+        path.lineTo (area.getX(), base);
+        path.closeSubPath();
+        g.setGradientFill ({ colour::sea.withAlpha (0.16f * (1.0f - age)), 0.0f, area.getY(), colour::sea.withAlpha (0.0f), 0.0f, base, false });
+        g.fillPath (path);
+    }
+
+    g.setColour (colour::text.withAlpha (0.85f));
+    g.strokePath (curve (level, 0.0f, usable), juce::PathStrokeType (1.4f));
+}
+
+//==============================================================================
+Keys::Keys (DimmaProcessor& p) : processor (p)
+{
+    setTitle ("Keyboard");
+    setTooltip ("Play a note here. Lit keys are the notes you are hearing.");
+}
+
+bool Keys::isBlack (int note) { return juce::MidiMessage::isMidiNoteBlack (note); }
+
+juce::Rectangle<float> Keys::key (int note) const
+{
+    const auto whitesBelow = [] (int n) { int c = 0; for (int i = lowest; i < n; ++i) c += isBlack (i) ? 0 : 1; return c; };
+    const float w = (float) getWidth() / (float) whitesBelow (highest + 1);
+    const float x = (float) whitesBelow (note) * w;
+    return isBlack (note) ? juce::Rectangle<float> (x - w * 0.3f, 0.0f, w * 0.6f, (float) getHeight() * 0.6f)
+                          : juce::Rectangle<float> (x + 0.5f, 0.0f, w - 1.0f, (float) getHeight());
+}
+
+void Keys::paint (Graphics& g)
+{
+    const auto sounding = [this] (int n) { return n < 64 ? (low >> n) & 1 : (high >> (n - 64)) & 1; };
+
+    for (const bool black : { false, true })
+        for (int n = lowest; n <= highest; ++n)
+        {
+            if (isBlack (n) != black)
+                continue;
+            const auto r = key (n);
+            const bool lit = sounding (n), held = n == root;
+
+            if (black) // a gap in the ground colour keeps black keys readable next to lit ones
+            {
+                g.setColour (colour::ground);
+                g.fillRect (r.expanded (1.0f, 0.0f).withBottom (r.getBottom() + 1.0f));
+            }
+            g.setColour (lit ? colour::lamp : black ? colour::raised : colour::label.withMultipliedBrightness (0.85f));
+            g.fillRoundedRectangle (r, 2.0f);
+
+            if (held)
+            {
+                g.setColour (lit ? colour::ground : black ? colour::text : colour::ground);
+                g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre ({ r.getCentreX(), r.getBottom() - 9.0f }));
+            }
+            else if (n % 12 == 0)
+            {
+                g.setColour (colour::ground.withAlpha (0.75f));
+                g.setFont (Look::semi (11.0f));
+                g.drawText ("C" + String (n / 12 - 2), r.withTop (r.getBottom() - 16.0f), Justification::centred, false);
+            }
+        }
+}
+
+void Keys::press (const MouseEvent& e)
+{
+    int hit = -1;
+    for (const bool black : { true, false })
+        for (int n = lowest; n <= highest && hit < 0; ++n)
+            if (isBlack (n) == black && key (n).contains (e.position))
+                hit = n;
+
+    if (hit == pressed || hit < 0)
+        return;
+    const int previous = pressed;
+    pressed = hit;
+    processor.keyboard.noteOn (1, hit, 0.8f);
+    if (previous >= 0)
+        processor.keyboard.noteOff (1, previous, 0.0f);
+}
+
+void Keys::release()
+{
+    if (pressed >= 0)
+        processor.keyboard.noteOff (1, pressed, 0.0f);
+    pressed = -1;
+}
+
+void Keys::refresh()
+{
+    const uint64_t newLow = processor.engine.displayNotesLow, newHigh = processor.engine.displayNotesHigh;
+    const int newRoot = processor.engine.displayRoot;
+    if (newLow != low || newHigh != high || newRoot != root)
+    {
+        low = newLow;
+        high = newHigh;
+        root = newRoot;
+        repaint();
+    }
+}
+
+//==============================================================================
+PresetDisplay::PresetDisplay (DimmaProcessor& p) : processor (p)
+{
+    setTitle ("Preset");
+    setTooltip ("Choose a preset");
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void PresetDisplay::paint (Graphics& g)
+{
+    g.setColour (colour::well);
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
+    auto area = getLocalBounds().reduced (12, 0);
+    const auto font = Look::semi (16.0f);
+    g.setFont (font);
+    g.setColour (colour::text);
+    const int w = juce::jmin (area.getWidth(), (int) std::ceil (juce::GlyphArrangement::getStringWidth (font, name)) + 10);
+    g.drawText (name, area.removeFromLeft (w), Justification::centredLeft, true);
+    g.setFont (Look::medium (13.0f));
+    g.setColour (colour::label);
+    g.drawText (about, area.translated (0, 1), Justification::centredLeft, true);
+}
+
+void PresetDisplay::mouseDown (const MouseEvent&)
+{
+    juce::PopupMenu menu;
+    const auto& factory = factoryPresets();
+    for (size_t i = 0; i < factory.size(); ++i)
+        menu.addItem ((int) i + 1, presetTitle (factory[i]), true, String::fromUTF8 (factory[i].name) == name);
+
+    auto files = DimmaProcessor::presetFolder().findChildFiles (juce::File::findFiles, false, "*.dimma");
+    files.sort();
+    if (! files.isEmpty())
+    {
+        menu.addColumnBreak();
+        menu.addSectionHeader ("Your presets");
+        for (int i = 0; i < files.size(); ++i)
+            menu.addItem (1000 + i, files[i].getFileNameWithoutExtension(), true, files[i].getFileNameWithoutExtension() == name);
+        menu.addSeparator();
+        menu.addItem (999, "Show folder");
+    }
+
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.showMenuAsync (menuBelow (*this), [safe = SafePointer<PresetDisplay> (this), files] (int result)
+    {
+        if (safe == nullptr || result == 0)
+            return;
+        auto& p = safe->processor;
+        if (result == 999)
+            DimmaProcessor::presetFolder().revealToUser();
+        else
+        {
+            p.rememberForUndo();
+            if (result >= 1000)
+                p.loadPresetFile (files[result - 1000]);
+            else
+                p.loadFactoryPreset (result - 1);
+        }
+    });
+}
+
+void PresetDisplay::step (int direction)
+{
+    const int n = processor.getNumPrograms();
+    processor.rememberForUndo();
+    processor.loadFactoryPreset ((processor.getCurrentProgram() + direction + n) % n);
+}
+
+void PresetDisplay::refresh()
+{
+    if (name != processor.presetName || about != processor.presetAbout)
+    {
+        name = processor.presetName;
+        about = processor.presetAbout;
+        repaint();
+    }
+}
+
+//==============================================================================
+void Panel::paint (Graphics& g)
+{
+    g.setColour (colour::panel);
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+
+    const auto font = Look::semi (15.0f);
+    auto title = getLocalBounds().reduced (14, 0).removeFromTop (34);
+    g.setFont (font);
+    g.setColour (colour::text);
+    g.drawText (heading, title, Justification::centredLeft, false);
+    title.removeFromLeft ((int) juce::GlyphArrangement::getStringWidth (font, heading) + 12);
+    g.setFont (Look::medium (13.5f));
+    g.setColour (colour::lamp);
+    g.drawText (note, title, Justification::centredLeft, false);
+}
+
+void Panel::setNote (const String& text)
+{
+    if (note != text)
+    {
+        note = text;
+        repaint (0, 0, getWidth(), 34);
+    }
+}
+
+//==============================================================================
+void DimmaEditor::Content::paint (Graphics& g)
+{
+    // The name sinks into fog: solid at the top, cut by thickening bands on the way down.
+    juce::GlyphArrangement glyphs;
+    glyphs.addLineOfText (Look::semi (42.0f).withExtraKerningFactor (0.04f), "DIMMA", 20.0f, 52.0f);
+    juce::Path word;
+    glyphs.createPath (word);
+    const auto b = word.getBounds();
+
+    {
+        const Graphics::ScopedSaveState saved (g);
+        juce::Path visible;
+        float y = b.getY() - 1.0f;
+        for (const auto& [solid, gap] : { std::pair (15.0f, 1.0f), { 4.5f, 1.5f }, { 3.0f, 2.0f }, { 1.8f, 2.4f } })
+        {
+            visible.addRectangle (b.getX(), y, b.getWidth(), solid);
+            y += solid + gap;
+        }
+        g.reduceClipRegion (visible);
+        g.setGradientFill ({ colour::text, 0.0f, b.getY(), colour::sea, 0.0f, b.getBottom(), false });
+        g.fillPath (word);
+    }
+
+    g.setFont (Look::medium (13.5f));
+    g.setColour (colour::label);
+    g.drawText ("Dub chord synth", 21, 57, 160, 18, Justification::centredLeft, false);
+}
+
+DimmaEditor::DimmaEditor (DimmaProcessor& p)
+    : AudioProcessorEditor (p), processor (p), fog (p), preset (p), pattern (p), steps (p),
+      trigger (p, "trigger", { "Pattern", "MIDI" }), open (p, "open", { "Close", "Open" }), keys (p)
+{
+    setLookAndFeel (&look);
+    addAndMakeVisible (content);
+
+    for (auto* c : std::initializer_list<juce::Component*> { &fog, &preset, &previousPreset, &nextPreset, &save, &undo, &randomiseAll })
+        content.addAndMakeVisible (c);
+
+    addSection ("Rhythm", 5, std::nullopt, { { "rate", "Rate" }, { "swing", "Swing" }, { "gate", "Gate" }, { "accent", "Accent" }, { "prob", "Chance" } });
+    addSection ("Chord", 5, Module::chord, { { "chord", "Type" }, { "inversion", "Inversion" }, { "octave", "Octave" }, { "attack", "Attack" }, { "decay", "Decay" } });
+    addSection ("Oscillators", 8, Module::oscillators, { { "waveA", "A wave" }, { "waveB", "B wave" }, { "tuneB", "B tune" }, { "mixAB", "A/B mix" },
+                                                          { "fm", "FM B to A" }, { "pw", "Pulse width" }, { "detune", "Detune" }, { "sub", "Sub" } });
+    addSection ("Filter", 3, Module::filter, { { "fltMode", "Mode" }, { "cutoff", "Cutoff" }, { "reso", "Resonance" }, { "fltEnv", "Envelope" }, { "lfoRate", "LFO rate" }, { "lfoDepth", "LFO depth" } });
+    addSection ("Distortion", 2, Module::distortion, { { "distType", "Type" }, { "drive", "Drive" }, { "distTone", "Tone" }, { "distMix", "Mix" } });
+    addSection ("Phaser", 2, Module::phaser, { { "phRate", "Rate" }, { "phDepth", "Depth" }, { "phFb", "Feedback" }, { "phMix", "Mix" } });
+    addSection ("Delay", 3, Module::delay, { { "dlTime", "Time" }, { "dlFb", "Feedback" }, { "dlTone", "Tone" }, { "dlWow", "Wow" }, { "dlPing", "Ping-pong" }, { "dlMix", "Mix" } });
+    addSection ("Reverb", 2, Module::reverb, { { "rvSize", "Size" }, { "rvDecay", "Decay" }, { "rvDamp", "Damping" }, { "rvMix", "Mix" } });
+    addSection ("Output", 1, std::nullopt, { { "dust", "Dust" }, { "volume", "Volume" } });
+
+    for (auto* c : std::initializer_list<juce::Component*> { &pattern, &steps, &previousPattern, &nextPattern, &randomPattern, &generate, &trigger, &open, &keys })
+        content.addAndMakeVisible (c);
+
+    previousPreset.onClick = [this] { preset.step (-1); };
+    nextPreset.onClick     = [this] { preset.step (1); };
+    save.onClick           = [this] { savePreset(); };
+    undo.onClick           = [this] { processor.undo(); };
+    randomiseAll.onClick   = [this] { processor.randomiseAll(); };
+    undo.setTooltip ("Takes back the last preset, randomise or step edit");
+    randomiseAll.setTooltip ("New pattern, chord, sound and effects. Volume stays put.");
+
+    const auto stepPattern = [this] (int d) { processor.setPattern ((processor.patternIndex() + d + userPattern + 1) % (userPattern + 1)); };
+    previousPattern.onClick = [stepPattern] { stepPattern (-1); };
+    nextPattern.onClick     = [stepPattern] { stepPattern (1); };
+    randomPattern.onClick   = [this] { processor.randomise (Module::rhythm); };
+    generate.onClick        = [this] { processor.generatePattern(); };
+    randomPattern.setTooltip ("Pick one of the 64 patterns");
+    generate.setTooltip ("Make up a new pattern");
+
+    layOut();
+    timerCallback();
+
+    const int saved = processor.editorWidth; // read first: setting the limits below already resizes
+
+    setResizable (true, true);
+    getConstrainer()->setFixedAspectRatio ((double) baseWidth / baseHeight);
+    setResizeLimits (baseWidth * 6 / 10, baseHeight * 6 / 10, baseWidth * 2, baseHeight * 2);
+    const int w = saved >= baseWidth * 6 / 10 && saved <= baseWidth * 2 ? saved : baseWidth;
+    setSize (w, juce::roundToInt ((double) w * baseHeight / baseWidth));
+    startTimerHz (40);
+}
+
+DimmaEditor::~DimmaEditor()
+{
+    stopTimer();
+    setLookAndFeel (nullptr);
+}
+
+DimmaEditor::Section& DimmaEditor::addSection (const String& title, int columns, std::optional<Module> module,
+                                               std::initializer_list<std::pair<const char*, const char*>> knobs)
+{
+    auto& s = sections.emplace_back();
+    s.columns = columns;
+    s.panel = std::make_unique<Panel> (title);
+    content.addAndMakeVisible (*s.panel);
+    for (const auto& [id, label] : knobs)
+    {
+        s.knobs.push_back (std::make_unique<Knob> (processor, id, label));
+        content.addAndMakeVisible (*s.knobs.back());
+    }
+    if (module)
+    {
+        s.dice = std::make_unique<DiceButton> ("Randomise " + title.toLowerCase());
+        s.dice->onClick = [this, m = *module] { processor.randomise (m); };
+        content.addAndMakeVisible (*s.dice);
+    }
+    return s;
+}
+
+void DimmaEditor::layOutSection (Section& s, juce::Rectangle<int> area)
+{
+    s.panel->setBounds (area);
+    if (s.dice != nullptr)
+        s.dice->setBounds (area.getRight() - 36, area.getY() + 3, 28, 28);
+
+    auto grid = area.reduced (8, 0).withTrimmedTop (36);
+    constexpr int knobHeight = 96, rowStep = 104;
+    for (size_t i = 0; i < s.knobs.size(); ++i)
+    {
+        const int col = (int) i % s.columns, row = (int) i / s.columns;
+        const int x0 = grid.getX() + grid.getWidth() * col / s.columns, x1 = grid.getX() + grid.getWidth() * (col + 1) / s.columns;
+        s.knobs[i]->setBounds (x0, grid.getY() + row * rowStep, x1 - x0, knobHeight);
+    }
+}
+
+void DimmaEditor::layOut()
+{
+    constexpr int margin = 20, gap = 8, full = baseWidth - 2 * margin;
+
+    // Header
+    fog.setBounds (196, 14, 560, 66);
+    previousPreset.setBounds (780, 14, 30, 34);
+    preset.setBounds (814, 14, 332, 34);
+    nextPreset.setBounds (1150, 14, 30, 34);
+    save.setBounds (780, 54, 106, 26);
+    undo.setBounds (892, 54, 106, 26);
+    randomiseAll.setBounds (1004, 54, 176, 26);
+
+    // Rhythm
+    auto& rhythm = sections[0];
+    const juce::Rectangle<int> rhythmArea (margin, 94, full, 172);
+    rhythm.panel->setBounds (rhythmArea);
+    pattern.setBounds (margin + 14, 130, 234, 84);
+    previousPattern.setBounds (margin + 14, 222, 32, 30);
+    nextPattern.setBounds (margin + 50, 222, 32, 30);
+    randomPattern.setBounds (margin + 86, 222, 78, 30);
+    generate.setBounds (margin + 168, 222, 80, 30);
+    steps.setBounds (margin + 266, 130, 520, 128);
+    trigger.setBounds (margin + 90, 99, 158, 25);
+    for (size_t i = 0; i < rhythm.knobs.size(); ++i)
+        rhythm.knobs[i]->setBounds (margin + 800 + (int) i * 70, 144, 70, 96);
+
+    // Three rows share one column width, so knobs line up down the panel as far as they can.
+    const auto row = [&] (size_t first, size_t last, int y, int height)
+    {
+        int columns = 0;
+        for (size_t i = first; i <= last; ++i)
+            columns += sections[i].columns;
+        const int panels = (int) (last - first + 1);
+        const float cell = (float) (full - gap * (panels - 1) - 16 * panels) / (float) columns;
+        float x = (float) margin;
+        for (size_t i = first; i <= last; ++i)
+        {
+            const float w = cell * (float) sections[i].columns + 16.0f;
+            const int left = juce::roundToInt (x), right = juce::roundToInt (x + w);
+            layOutSection (sections[i], { left, y, right - left, height });
+            x += w + (float) gap;
+        }
+    };
+    row (1, 2, 274, 140);
+    row (3, 8, 422, 246);
+
+    const auto chord = sections[1].panel->getBounds();
+    open.setBounds (chord.getRight() - 36 - 112, chord.getY() + 5, 108, 25);
+
+    keys.setBounds (margin, 680, full, 64);
+}
+
+void DimmaEditor::paint (Graphics& g) { g.fillAll (colour::ground); }
+
+void DimmaEditor::resized()
+{
+    content.setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) baseWidth));
+    content.setBounds (0, 0, baseWidth, baseHeight);
+    processor.editorWidth = getWidth();
+}
+
+String DimmaEditor::chordText() const
+{
+    static const char* noteNames[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+    const int root = processor.engine.displayRoot, type = juce::roundToInt (processor.value ("chord"));
+    if (root < 0)
+        return {};
+    if (type == thruChord)
+        return "Thru";
+    return String (noteNames[root % 12]) + chordTypes[(size_t) type].suffix;
+}
+
+void DimmaEditor::timerCallback()
+{
+    steps.refresh();
+    pattern.refresh();
+    keys.refresh();
+    preset.refresh();
+    fog.refresh();
+    sections[1].panel->setNote (chordText());
+    undo.setEnabled (processor.canUndo());
+}
+
+void DimmaEditor::savePreset()
+{
+    const auto folder = DimmaProcessor::presetFolder();
+    folder.createDirectory();
+    chooser = std::make_unique<juce::FileChooser> ("Save preset", folder.getChildFile ("My preset.dimma"), "*.dimma");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [safe = SafePointer<DimmaEditor> (this)] (const juce::FileChooser& c)
+    {
+        const auto file = c.getResult();
+        if (safe == nullptr || file == juce::File())
+            return;
+        if (! safe->processor.savePresetFile (file.withFileExtension ("dimma")))
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Preset not saved",
+                                                    "Could not write to " + file.getParentDirectory().getFullPathName() + ". Try another folder.");
+    });
+}
+} // namespace dimma

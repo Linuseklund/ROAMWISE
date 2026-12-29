@@ -6,3 +6,6 @@ dist/
 # Local runtime state
 .sites-runtime/
 .wrangler/
+
+# Dimma plug-in
+dimma/build/

@@ -1,0 +1,22 @@
+DIMMA - dub chord synth
+
+MAC
+1. Kopiera  Dimma.vst3       till  ~/Library/Audio/Plug-Ins/VST3/
+   Kopiera  Dimma.component  till  ~/Library/Audio/Plug-Ins/Components/
+   (I Finder: Gå > Gå till mapp... och klistra in sökvägen.)
+2. Pluginen är inte signerad hos Apple, så macOS spärrar den tills du kör
+   det här i Terminal:
+
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Dimma.vst3 ~/Library/Audio/Plug-Ins/Components/Dimma.component
+
+3. Starta om musikprogrammet och sök efter plugins på nytt.
+
+WINDOWS
+1. Kopiera hela mappen  Dimma.vst3  till  C:\Program Files\Common Files\VST3\
+2. Starta om musikprogrammet och sök efter plugins på nytt.
+
+KOM IGÅNG
+Lägg Dimma på ett MIDI-spår, skriv en lång ton och tryck play. Den lägsta
+tonen blir grundton, och mönstret spelar ackordet i takt med låten.
+
+Typsnittet Barlow används under SIL Open Font License, se Barlow-OFL.txt.
