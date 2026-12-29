@@ -44,6 +44,13 @@ juce::Font Look::semi (float size)   { return juce::Font (juce::FontOptions (typ
 
 void Look::drawPopupMenuBackground (Graphics& g, int, int) { g.fillAll (colour::raised); }
 
+void Look::drawPopupMenuSectionHeader (Graphics& g, const juce::Rectangle<int>& area, const String& name)
+{
+    g.setFont (semi (14.0f));
+    g.setColour (colour::sea);
+    g.drawText (name, area.reduced (10, 0), Justification::centredLeft, true);
+}
+
 juce::Rectangle<int> Look::getTooltipBounds (const String& tip, juce::Point<int> pos, juce::Rectangle<int> area)
 {
     const int w = (int) juce::GlyphArrangement::getStringWidth (medium (13.0f), tip) + 20, h = 26;

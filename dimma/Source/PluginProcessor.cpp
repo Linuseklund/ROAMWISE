@@ -239,6 +239,8 @@ void DimmaProcessor::randomiseAll()
     for (auto m : { Module::rhythm, Module::chord, Module::oscillators, Module::filter,
                     Module::distortion, Module::phaser, Module::delay, Module::reverb })
         randomiseModule (m);
+    presetName  = "Untitled";
+    presetAbout = "randomised, not saved";
 }
 
 // Ranges are narrower than the knobs on purpose: every roll should be usable.
