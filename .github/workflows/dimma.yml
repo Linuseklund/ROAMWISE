@@ -106,9 +106,9 @@ jobs:
           xcodebuild -project iphone/Dimma.xcodeproj -scheme Dimma -configuration Release \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath iphone-build build CODE_SIGNING_ALLOWED=NO -quiet
 
-  # The Xcode project for the iPhone app, with everything it needs beside it.
+  # The Xcode project for the iPhone app, with everything it needs beside it, and the web page.
   phone:
-    name: iPhone
+    name: Phone
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -121,8 +121,21 @@ jobs:
           dimma/Mobile/iphone.sh juce "out/Dimma iPhone"
           cd out && zip -qry Dimma-iPhone.zip "Dimma iPhone"
 
+      - name: Build the web page
+        run: |
+          git clone --quiet --depth 1 https://github.com/emscripten-core/emsdk.git
+          emsdk/emsdk install 4.0.15 && emsdk/emsdk activate 4.0.15
+          source emsdk/emsdk_env.sh
+          dimma/Mobile/build.sh juce "out/Dimma webb"
+
       - uses: actions/upload-artifact@v7
         with:
           name: Dimma-iPhone
           path: out/Dimma-iPhone.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Dimma-webb
+          path: out/Dimma webb
           if-no-files-found: error

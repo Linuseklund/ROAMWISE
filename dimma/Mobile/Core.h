@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
 // The synth as plain C, for the web page (WebAssembly) and the iPhone app.
 // Everything the screen calls is safe while dimmaRender runs on an audio

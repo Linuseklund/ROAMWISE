@@ -67,7 +67,7 @@ final class Player {
     var rate: Double { AVAudioSession.sharedInstance().sampleRate }
 
     func set(values: [Float], steps: [Int32]) {
-        guard values.count == Int(dimmaNumValues.rawValue), steps.count == Int(dimmaNumSteps.rawValue) else { return }
+        guard values.count == Int(dimmaNumValues), steps.count == Int(dimmaNumSteps) else { return }
         dimmaSet(synth, values, steps)
     }
 
@@ -82,7 +82,7 @@ final class Player {
     }
 
     func wave() -> Data {
-        var samples = [Int16](repeating: 0, count: Int(dimmaWaveLength.rawValue))
+        var samples = [Int16](repeating: 0, count: Int(dimmaWaveLength))
         dimmaWave(synth, &samples)
         return samples.withUnsafeBytes { Data($0) }
     }
@@ -94,14 +94,14 @@ actor Dice {
     private let synth: OpaquePointer = dimmaCreate()
 
     func roll(_ values: [Float], module: Int32, seed: UInt32) -> [Float] {
-        guard values.count == Int(dimmaNumValues.rawValue) else { return values }
+        guard values.count == Int(dimmaNumValues) else { return values }
         var values = values
         dimmaRoll(synth, &values, module, seed)
         return values
     }
 
     func pattern(seed: UInt32) -> [Int32] {
-        var steps = [Int32](repeating: 0, count: Int(dimmaNumSteps.rawValue))
+        var steps = [Int32](repeating: 0, count: Int(dimmaNumSteps))
         dimmaPattern(synth, &steps, seed)
         return steps
     }

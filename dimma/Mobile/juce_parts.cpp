@@ -1,7 +1,6 @@
 // The few parts of JUCE the sound engine uses, for the phone. JUCE as a whole
 // does not build for WebAssembly, and the iPhone app has no need for the rest.
 // Compile with JUCE/modules on the include path.
-#define JUCE_CORE_INCLUDE_NATIVE_HEADERS 1
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_dsp/juce_dsp.h>
 
