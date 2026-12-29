@@ -3,10 +3,10 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 
-#include <numeric>
 #include <optional>
 
 #include "Engine.h"
+#include "Dice.h"
 #include "Params.h"
 
 namespace dimma
@@ -100,7 +100,6 @@ private:
     };
 
     void process (juce::AudioBuffer<float>&, juce::MidiBuffer&, bool bypassed);
-    static EngineParams toEngine (const Values&, const Steps& userSteps);
     Values currentValues() const;
     Values defaultValues() const;
     Values presetValues (int index) const;
@@ -114,10 +113,6 @@ private:
 
     Snapshot takeSnapshot() const;
     void stepHistory (std::vector<Snapshot>& from, std::vector<Snapshot>& to);
-
-    void  roll (Values&, Module);
-    void  rollUntilUsable (std::initializer_list<Module>);
-    float probeLevel (const Values&);
 
     juce::ValueTree saveState();
     Values valuesFromTree (const juce::ValueTree&) const;
@@ -143,8 +138,7 @@ private:
     std::vector<Snapshot> undoStack, redoStack;
     std::atomic<bool> historyIsStale { false };
     juce::uint32 lastSmallChange = 0;
-    juce::Random random;
-    std::unique_ptr<Engine> probe;
+    Dice dice;
 
     juce::AbstractFifo analyserFifo { 8192 };
     std::array<float, 8192> analyserData {};

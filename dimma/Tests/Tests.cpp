@@ -5,7 +5,9 @@
 //   DimmaTests <group> ...        run some of it, see the bottom of this file
 //   DimmaTests render <folder>    write a wav per factory preset, with levels
 //   DimmaTests shot <file.png>    draw the editor while it plays
+//   DimmaTests phone <folder>     write data.js for the phone app, and answers to check it against
 
+#include "../Mobile/Core.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "Presets.h"
@@ -987,6 +989,160 @@ void testAbuse()
 }
 
 //==============================================================================
+std::array<float, dimmaNumValues> valuesInOrder (const DimmaProcessor& synth)
+{
+    std::array<float, dimmaNumValues> v {};
+    size_t i = 0;
+   #define X(name) v[i++] = synth.value (#name);
+    DIMMA_PARAMETERS (X)
+   #undef X
+    return v;
+}
+
+std::array<int32_t, dimmaNumSteps> stepsInOrder (const DimmaProcessor& synth)
+{
+    std::array<int32_t, dimmaNumSteps> s {};
+    const auto now = synth.currentSteps();
+    std::copy (now.begin(), now.end(), s.begin());
+    return s;
+}
+
+const std::vector<NoteEvent> phoneTune { { 0.0, 48, 100 }, { 0.75, 48, 0 }, { 0.75, 53, 100 }, { 1.5, 53, 0 } };
+
+juce::AudioBuffer<float> phoneRender (const std::array<float, dimmaNumValues>& values, const std::array<int32_t, dimmaNumSteps>& steps, int samples)
+{
+    juce::AudioBuffer<float> out (2, samples);
+    auto* core = dimmaCreate();
+    dimmaPrepare (core, 48000.0, 128);
+    dimmaSet (core, values.data(), steps.data());
+    for (int pos = 0; pos < samples; pos += 128)
+    {
+        for (const auto& e : phoneTune)
+            if ((int) (e.seconds * 48000.0) / 128 * 128 == pos)
+                dimmaNote (core, e.note, e.velocity);
+        dimmaRender (core, out.getWritePointer (0, pos), out.getWritePointer (1, pos), 128);
+    }
+    dimmaDestroy (core);
+    return out;
+}
+
+// Everything the phone's screen needs to know about the settings.
+juce::String phoneData()
+{
+    DimmaProcessor synth;
+    const auto quoted = [] (const juce::String& t) { return juce::JSON::toString (juce::var (t), true); };
+    const auto figure = [] (double v) { return juce::String (v, 7).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."); };
+    const auto list = [&] (const auto& values) { juce::StringArray a; for (auto v : values) a.add (figure ((double) v)); return "[" + a.joinIntoString (",") + "]"; };
+
+    juce::String js = "// Written by DimmaTests phone <folder>. Do not edit.\n\"use strict\";\nconst DATA = {\nparams: [\n";
+   #define X(name) \
+    { \
+        auto* p = synth.apvts.getParameter (#name); \
+        const auto& range = p->getNormalisableRange(); \
+        js << "{id:" << quoted (#name) << ",label:" << quoted (p->getName (99)) << ",lo:" << figure (range.start) << ",hi:" << figure (range.end) \
+           << ",mid:" << figure (p->convertFrom0to1 (0.5f)) << ",def:" << figure (p->convertFrom0to1 (p->getDefaultValue())); \
+        if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p)) \
+        { \
+            juce::StringArray items; \
+            for (const auto& item : c->choices) items.add (quoted (item)); \
+            js << ",items:[" << items.joinIntoString (",") << "]"; \
+        } \
+        js << "},\n"; \
+    }
+    DIMMA_PARAMETERS (X)
+   #undef X
+    js << "],\npresets: [\n";
+    for (int i = 0; i < (int) factoryPresets().size(); ++i)
+    {
+        synth.loadFactoryPreset (i);
+        js << "{name:" << quoted (synth.presetName()) << ",about:" << quoted (synth.presetAbout()) << ",values:" << list (valuesInOrder (synth)) << "},\n";
+    }
+    js << "],\npatterns: [\n";
+    for (int i = 0; i < userPattern; ++i)
+        js << "{name:" << quoted (juce::String::fromUTF8 (patterns[(size_t) i].name)) << ",steps:" << list (factorySteps (i)) << "},\n";
+    js << "],\nchords: [\n";
+    for (const auto& c : chordTypes)
+        js << quoted (c.suffix) << ",\n";
+    return js << "],\n};\n";
+}
+
+void testPhone()
+{
+    std::cout << "\nPhone app\n";
+    const juce::File written (DIMMA_SOURCE_DIR "/Mobile/web/data.js");
+    check (written.loadFileAsString().removeCharacters ("\r") == phoneData(), "its list of settings and presets matches the plug-in");
+
+    {
+        auto* core = dimmaCreate();
+        dimmaPrepare (core, 48000.0, 128);
+        juce::AudioBuffer<float> b (2, 128);
+        dimmaNote (core, 48, 100);
+        for (int i = 0; i < 20; ++i)
+            dimmaRender (core, b.getWritePointer (0), b.getWritePointer (1), 128);
+        const bool silent = b.getMagnitude (0, 128) <= 0.0f;
+        DimmaProcessor synth;
+        dimmaSet (core, valuesInOrder (synth).data(), stepsInOrder (synth).data());
+        float loudest = 0.0f;
+        for (int i = 0; i < 200; ++i)
+        {
+            dimmaRender (core, b.getWritePointer (0), b.getWritePointer (1), 128);
+            loudest = juce::jmax (loudest, b.getMagnitude (0, 128));
+        }
+        dimmaDestroy (core);
+        check (silent && std::isfinite (loudest) && loudest > 0.02f, "waits in silence for its first settings, then plays (" + juce::String (loudest, 3) + ")");
+    }
+
+    float worst = 0.0f;
+    for (int i = 0; i < (int) factoryPresets().size(); ++i)
+    {
+        Rig r (48000.0, 128);
+        r.synth.setPlayHead (nullptr);
+        r.synth.loadFactoryPreset (i);
+        auto tune = phoneTune;
+        for (auto& e : tune) // the phone hears its keys at the start of a block
+            e.seconds = (int) (e.seconds * 48000.0) / 128 * 128 / 48000.0;
+        const auto a = r.run (128 * 750 / 48000.0, tune);
+        const auto b = phoneRender (valuesInOrder (r.synth), stepsInOrder (r.synth), 128 * 750);
+        for (int c = 0; c < 2; ++c)
+            for (int n = 0; n < a.getNumSamples(); ++n)
+                worst = juce::jmax (worst, std::abs (a.getSample (c, n) - b.getSample (c, n)));
+    }
+    check (worst < 1.0e-5f, "every preset sounds the same as in the plug-in (" + juce::String (worst, 7) + ")");
+}
+
+// data.js for the app, and what the plug-in shows and plays, for Mobile/web/check.cjs.
+int phone (const juce::File& folder)
+{
+    folder.createDirectory();
+    folder.getChildFile ("data.js").replaceWithText (phoneData(), false, false, "\n");
+
+    DimmaProcessor synth;
+    juce::Array<juce::var> texts;
+   #define X(name) \
+    { \
+        auto* p = synth.apvts.getParameter (#name); \
+        for (int i = 0; i <= 20; ++i) \
+        { \
+            const float v = p->convertFrom0to1 (p->convertTo0to1 (p->convertFrom0to1 ((float) i / 20.0f))); \
+            texts.add (juce::Array<juce::var> { #name, i / 20.0, v, p->getText (p->convertTo0to1 (v), 99) }); \
+        } \
+    }
+    DIMMA_PARAMETERS (X)
+   #undef X
+    folder.getChildFile ("texts.json").replaceWithText (juce::JSON::toString (juce::var (texts), true));
+
+    folder.getChildFile ("sound.f32").deleteFile();
+    juce::FileOutputStream sound (folder.getChildFile ("sound.f32"));
+    for (int i = 0; i < (int) factoryPresets().size(); ++i)
+    {
+        synth.loadFactoryPreset (i);
+        const auto out = phoneRender (valuesInOrder (synth), stepsInOrder (synth), 128 * 750);
+        sound.write (out.getReadPointer (0), sizeof (float) * 128 * 750);
+        sound.write (out.getReadPointer (1), sizeof (float) * 128 * 750);
+    }
+    return 0;
+}
+
 int render (const juce::File& folder)
 {
     folder.createDirectory();
@@ -1053,11 +1209,14 @@ int main (int argc, char** argv)
     if (args.size() == 2 && args[0] == "shot")
         return shot (juce::File::getCurrentWorkingDirectory().getChildFile (args[1]));
 
+    if (args.size() == 2 && args[0] == "phone")
+        return phone (juce::File::getCurrentWorkingDirectory().getChildFile (args[1]));
+
     const std::pair<const char*, void (*)()> groups[] = {
         { "patterns", testPatterns }, { "timing", testTiming },   { "chords", testChords },     { "playing", testTriggerAndSilence },
         { "person", testPlayingLikeAPerson }, { "bypass", testBypass }, { "delay", testDelayTime }, { "even", testEvenness },
         { "sound", testSound },       { "state", testState },     { "host", testHostAndHistory }, { "editor", testEditor },
-        { "presets", testPresets },   { "abuse", testAbuse } };
+        { "presets", testPresets },   { "abuse", testAbuse },     { "phone", testPhone } };
     for (auto& [name, run] : groups)
         if (args.isEmpty() || args.contains (name))
             run();

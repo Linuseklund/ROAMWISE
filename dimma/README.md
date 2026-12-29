@@ -34,6 +34,21 @@ gjorda från grunden, utan att titta i dess källkod.
 
 Installation: se [INSTALLERA.txt](INSTALLERA.txt).
 
+## I mobilen
+
+`Mobile/` är samma synt för telefonen: samma ljudmotor och presets, med en skärm gjord för fingrar.
+Den finns som webbsida och som iPhone-app.
+
+- Tryck på en tangent, så spelar ackordet. Med *Hold* på fortsätter det tills du trycker igen.
+- Dra upp och ned på en ratt. Dubbeltryck nollställer den. Tryck på en ratt med pil för en lista.
+- Tryck på ett steg för accent, normal, svag eller av, eller dra över flera.
+- *Tap* ställer tempot efter dina tryck. *Stop* tystar allt.
+
+`Mobile/build.sh <JUCE> <mapp>` bygger webbsidan (kräver Emscripten), och
+`Mobile/iphone.sh <JUCE> <mapp>` plockar ihop ett färdigt Xcode-projekt.
+`DimmaTests phone <svar>` och `node Mobile/check.cjs <mapp> <svar>` jämför sidan med pluginen.
+Ändras parametrar, mönster eller presets ska `data.js` från `DimmaTests phone` kopieras till `Mobile/web/`.
+
 ## Bygga
 
 GitHub Actions bygger Mac och Windows vid varje ändring i mappen
@@ -56,9 +71,12 @@ wav-fil per preset, och `DimmaTests shot <fil.png>` ritar gränssnittet.
 | `Source/Dsp.h` | Oscillatorer, filter och effekter |
 | `Source/Engine.*` | Klocka, ackordslag och signalkedja |
 | `Source/Patterns.h`, `Chords.h`, `Presets.h` | Det musikaliska innehållet |
-| `Source/Params.*` | Alla parametrar (id:n får aldrig byta namn) |
-| `Source/PluginProcessor.*` | Koppling till värden, slump, ångra, presets |
+| `Source/Values.*`, `Params.*` | Alla parametrar (id:n får aldrig byta namn) |
+| `Source/Dice.*` | Slumpade ljud och mönster |
+| `Source/PluginProcessor.*` | Koppling till värden, ångra, presets |
 | `Source/PluginEditor.*`, `Look.h` | Gränssnittet |
+| `Mobile/Core.*` | Motorn för telefonen |
+| `Mobile/web/`, `Mobile/iphone/` | Skärmen, och appen runt den |
 
 ## Licenser
 

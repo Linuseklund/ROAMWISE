@@ -49,10 +49,12 @@ juce_add_binary_data(DimmaFonts
     SOURCES Resources/Barlow-Medium.ttf Resources/Barlow-SemiBold.ttf)
 
 target_sources(Dimma PRIVATE
+    Source/Dice.cpp
     Source/Engine.cpp
     Source/Params.cpp
     Source/PluginEditor.cpp
-    Source/PluginProcessor.cpp)
+    Source/PluginProcessor.cpp
+    Source/Values.cpp)
 
 target_compile_definitions(Dimma PUBLIC
     JUCE_WEB_BROWSER=0
@@ -71,9 +73,9 @@ target_link_libraries(Dimma
         juce::juce_recommended_warning_flags)
 
 if(DIMMA_TESTS)
-    add_executable(DimmaTests Tests/Tests.cpp)
+    add_executable(DimmaTests Tests/Tests.cpp Mobile/Core.cpp)
     target_include_directories(DimmaTests PRIVATE Source $<TARGET_PROPERTY:Dimma,INCLUDE_DIRECTORIES>)
-    target_compile_definitions(DimmaTests PRIVATE $<TARGET_PROPERTY:Dimma,COMPILE_DEFINITIONS>)
+    target_compile_definitions(DimmaTests PRIVATE DIMMA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_PROPERTY:Dimma,COMPILE_DEFINITIONS>)
     target_link_libraries(DimmaTests PRIVATE Dimma)
     if(APPLE)
         set_target_properties(DimmaTests PROPERTIES LINKER_LANGUAGE CXX)

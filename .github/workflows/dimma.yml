@@ -97,3 +97,32 @@ jobs:
           name: Dimma-${{ matrix.name }}
           path: out/*.zip
           if-no-files-found: error
+
+      # Last, and with the plug-ins already uploaded: does the iPhone app build?
+      - name: Build iPhone app
+        if: runner.os == 'macOS'
+        run: |
+          dimma/Mobile/iphone.sh build/_deps/juce-src iphone
+          xcodebuild -project iphone/Dimma.xcodeproj -scheme Dimma -configuration Release \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath iphone-build build CODE_SIGNING_ALLOWED=NO -quiet
+
+  # The Xcode project for the iPhone app, with everything it needs beside it.
+  phone:
+    name: iPhone
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Put the project together
+        run: |
+          tag=$(sed -n 's/^ *GIT_TAG *//p' dimma/CMakeLists.txt)
+          git clone --quiet --depth 1 --branch "$tag" https://github.com/juce-framework/JUCE.git juce
+          dimma/Mobile/iphone.sh juce "out/Dimma iPhone"
+          cd out && zip -qry Dimma-iPhone.zip "Dimma iPhone"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Dimma-iPhone
+          path: out/Dimma-iPhone.zip
+          if-no-files-found: error

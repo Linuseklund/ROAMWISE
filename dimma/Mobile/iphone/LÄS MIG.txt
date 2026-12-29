@@ -1,0 +1,19 @@
+DIMMA FÖR IPHONE
+
+1. Öppna Dimma.xcodeproj i Xcode (16 eller senare).
+2. Klicka på Dimma överst till vänster, sedan Signing & Capabilities,
+   och välj ditt namn under Team.
+3. Koppla in telefonen eller välj den i listan högst upp, och tryck på Play.
+
+Första gången kan telefonen behöva två saker:
+- Inställningar > Integritet och säkerhet > Utvecklarläge: slå på.
+- Inställningar > Allmänt > VPN och enhetshantering: lita på ditt Apple-konto.
+
+Med ett gratis Apple-konto slutar appen att starta efter sju dagar.
+Tryck då på Play igen. Med ett betalt utvecklarkonto håller den ett år.
+
+App     själva appen (Swift)
+Engine  ljudmotorn, samma källkod som i pluginen
+web     skärmen
+JUCE    de delar av JUCE som ljudmotorn använder (juce.com, AGPLv3 eller
+        JUCE:s egen licens; välj en av dem innan appen sprids vidare)
