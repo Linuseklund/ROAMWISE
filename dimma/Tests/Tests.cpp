@@ -409,6 +409,19 @@ void testState()
         check (worst < 0.0001f, "a saved project comes back exactly");
         check (r.synth.currentSteps() == steps, "with your own pattern");
         check (r.synth.presetName() == juce::String::fromUTF8 ("Min \xc3\xa5\xc3\xa4\xc3\xb6"), "and the preset name");
+
+        // A host may leave a switch or a list somewhere between two positions.
+        juce::Random random (7);
+        worst = 0.0f;
+        for (int round = 0; round < 20; ++round)
+        {
+            for (auto* p : r.synth.getParameters())
+                p->setValueNotifyingHost (random.nextFloat());
+            r.synth.setStateInformation (data.getData(), (int) data.getSize());
+            for (size_t i = 0; i < before.size(); ++i)
+                worst = juce::jmax (worst, std::abs (r.synth.getParameters()[(int) i]->getValue() - before[i]));
+        }
+        check (worst < 0.0001f, "whatever the knobs were set to before (" + juce::String (worst, 3) + ")");
     }
     {
         Rig r;

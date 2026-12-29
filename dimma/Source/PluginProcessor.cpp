@@ -615,6 +615,7 @@ void DimmaProcessor::setStateInformation (const void* data, int size)
     currentProgram = juce::jlimit (0, getNumPrograms() - 1, (int) state[programProperty]);
     editorWidth = (int) state[widthProperty];
     apvts.replaceState (state);
+    applyValues (valuesFromTree (state)); // replaceState skips switches that only look right after rounding
 
     setPresetName (state[nameProperty].toString(), state[aboutProperty].toString());
     markClean();
