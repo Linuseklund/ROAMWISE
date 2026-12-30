@@ -34,6 +34,30 @@ gjorda från grunden, utan att titta i dess källkod.
 
 Installation: se [INSTALLERA.txt](INSTALLERA.txt).
 
+## Som eget program, med Launch Control XL 3
+
+`Dimma.app` är samma synt utan musikprogram. Koppla in en Novation Launch Control XL 3 med USB och
+öppna programmet, så tar det över rattar, lampor och skärm. Knappen *Controller* i fönstret visar vad
+varje reglage gör just nu.
+
+| På kontrollern | Gör |
+| --- | --- |
+| 24 rattar | Sida 1: oscillatorer, filter, ackordets attack och decay, distorsion, phaser. Sida 2: rytm, ackord, reverb, delay, output |
+| 8 reglage | Cutoff, Envelope, Decay, Drive, Delay feedback, Delay mix, Reverb mix, Volume. Ett reglage som står fel tar över först när det passerar ljudets värde |
+| 16 knappar | Toner i vald skala, övre raden en oktav upp |
+| Solo/Arm | Byter mellan skala och piano. Med Shift: Pattern eller MIDI |
+| Mute/Select | Gör knapparna till rytmens 16 steg |
+| Play | *Hold*: tonen ligger kvar. Med Shift: tystar allt |
+| Track | Förra och nästa ljud. Med Shift: ångra och gör om |
+| Page | Rattsida. Med Shift: oktav |
+| Record | Spelar in till `Musik/Dimma`. Med Shift: *Randomise all* |
+| Novation-märket | Tappa tempot |
+| Shift + knapp 1 till 12, 13 till 16 | Grundton, och moll, dorisk, dur eller mollpentatonisk |
+
+Andra MIDI-klaviaturer och datorns tangenter fungerar också: A till L är toner, Z och X byter oktav,
+mellanslag är *Hold*. Bara ett program i taget kan styras från kontrollern, så stäng Dimma innan du
+använder den i ett annat. `Dimma --check` skriver ut om kontrollern svarar.
+
 ## I mobilen
 
 `Mobile/` är samma synt för telefonen: samma ljudmotor och presets, med en skärm gjord för fingrar.
@@ -75,6 +99,8 @@ wav-fil per preset, och `DimmaTests shot <fil.png>` ritar gränssnittet.
 | `Source/Dice.*` | Slumpade ljud och mönster |
 | `Source/PluginProcessor.*` | Koppling till värden, ångra, presets |
 | `Source/PluginEditor.*`, `Look.h` | Gränssnittet |
+| `App/Surface.*` | Launch Control XL 3: knappar, lampor och skärm |
+| `App/App.cpp` | Det egna programmet (Mac och Linux) |
 | `Mobile/Core.*` | Motorn för telefonen |
 | `Mobile/web/`, `Mobile/iphone/` | Skärmen, och appen runt den |
 

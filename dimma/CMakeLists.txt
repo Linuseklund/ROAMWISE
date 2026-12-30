@@ -24,7 +24,7 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW    ON)
 FetchContent_MakeAvailable(JUCE)
 
-set(DIMMA_FORMATS VST3 Standalone)
+set(DIMMA_FORMATS VST3)
 if(APPLE)
     list(APPEND DIMMA_FORMATS AU)
 endif()
@@ -72,9 +72,27 @@ target_link_libraries(Dimma
         $<$<BOOL:${DIMMA_LTO}>:juce::juce_recommended_lto_flags>
         juce::juce_recommended_warning_flags)
 
+# Dimma as a program of its own, played from a Launch Control XL 3. Not on
+# Windows, where the controller's ports have other names.
+if(NOT WIN32)
+    juce_add_gui_app(DimmaApp
+        PRODUCT_NAME "Dimma"
+        COMPANY_NAME "Dimma"
+        BUNDLE_ID "se.dimma.synth.app"
+        ICON_BIG App/icon.png)
+    target_sources(DimmaApp PRIVATE App/App.cpp App/Surface.cpp)
+    target_include_directories(DimmaApp PRIVATE App Source $<TARGET_PROPERTY:Dimma,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(DimmaApp PRIVATE $<TARGET_PROPERTY:Dimma,COMPILE_DEFINITIONS>)
+    target_link_libraries(DimmaApp PRIVATE Dimma)
+    # The plug-in has its own idea of this one, and JUCE reads neither.
+    get_target_property(defs DimmaApp COMPILE_DEFINITIONS)
+    list(REMOVE_ITEM defs JUCE_STANDALONE_APPLICATION=1)
+    set_target_properties(DimmaApp PROPERTIES COMPILE_DEFINITIONS "${defs}")
+endif()
+
 if(DIMMA_TESTS)
-    add_executable(DimmaTests Tests/Tests.cpp Mobile/Core.cpp)
-    target_include_directories(DimmaTests PRIVATE Source $<TARGET_PROPERTY:Dimma,INCLUDE_DIRECTORIES>)
+    add_executable(DimmaTests Tests/Tests.cpp App/Surface.cpp Mobile/Core.cpp)
+    target_include_directories(DimmaTests PRIVATE App Source $<TARGET_PROPERTY:Dimma,INCLUDE_DIRECTORIES>)
     target_compile_definitions(DimmaTests PRIVATE DIMMA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_PROPERTY:Dimma,COMPILE_DEFINITIONS>)
     target_link_libraries(DimmaTests PRIVATE Dimma)
     if(APPLE)

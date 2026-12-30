@@ -11,6 +11,7 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "Presets.h"
+#include "Surface.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -1254,6 +1255,152 @@ int shot (const juce::File& file)
     std::cout << image.getWidth() << "x" << image.getHeight() << "\n";
     return 0;
 }
+// A pretend Launch Control XL 3, which answers like the real one.
+struct Panel
+{
+    explicit Panel (Rig& r) : rig (r), surface (r.synth)
+    {
+        surface.send = [this] (const juce::MidiMessage& m)
+        {
+            sent.push_back (m);
+            const auto* d = m.getRawData();
+            if (m.getRawDataSize() == 3 && d[0] == 0x9f && d[1] == 0x0c)
+                surface.receive (m);
+            else if (m.getRawDataSize() == 3 && d[0] == 0xb6 && d[1] == 30)
+                surface.receive (m);
+        };
+        surface.connect();
+        ticks (30);
+    }
+
+    void ticks (int n)                { for (int i = 0; i < n; ++i) surface.tick(); }
+    void control (int cc, int value)  { surface.receive ({ 0xbf, cc, value }); ticks (1); }
+    void button (int cc, bool down)   { surface.receive ({ 0xb0, cc, down ? 127 : 0 }); ticks (1); }
+    void click (int cc)               { button (cc, true); button (cc, false); }
+    void shift (bool down)            { surface.receive ({ 0xb6, 63, down ? 127 : 0 }); ticks (1); }
+
+    bool wrote (const juce::String& text) const // anywhere on the screen since the last clear
+    {
+        for (const auto& m : sent)
+            if (m.isSysEx() && juce::String::fromUTF8 ((const char*) m.getSysExData() + 8, juce::jmax (0, m.getSysExDataSize() - 8)).contains (text)
+                && m.getSysExData()[5] == 6)
+                return true;
+        return false;
+    }
+
+    Rig& rig;
+    std::vector<juce::MidiMessage> sent;
+    dimma::Surface surface;
+};
+
+void testPanel()
+{
+    std::cout << "Launch Control XL 3\n";
+    Rig r;
+    r.host.playing = false;
+    Panel p (r);
+    auto& synth = r.synth;
+
+    check (p.surface.isReady() && p.sent.front().getRawData()[0] == 0x9f, "it is switched to DAW mode");
+    std::set<int> lit;
+    for (const auto& m : p.sent)
+        if (m.isSysEx() && m.getSysExData()[5] == 1)
+            lit.insert (m.getSysExData()[7]);
+    check (lit.size() == 24 + 16 + 9 && p.wrote ("Vinga"), "all " + juce::String ((int) lit.size()) + " lights are set and the screen shows the preset");
+    p.sent.clear();
+    p.ticks (120);
+    check (p.sent.empty(), "nothing is sent while nothing changes");
+
+    // Every setting can be reached
+    std::set<juce::String> reached { "trigger" };
+    bool allKnobsWork = true;
+    for (int page = 0; page < dimma::Surface::numPages; ++page)
+    {
+        for (int i = 0; i < dimma::Surface::numKnobs; ++i)
+        {
+            const auto& c = dimma::Surface::knob (page, i);
+            reached.insert (c.id);
+            auto* param = synth.apvts.getParameter (c.id);
+            param->setValueNotifyingHost (0.0f);
+            p.control (77 + i, 64 + 20);
+            const float up = param->getValue();
+            p.control (77 + i, 64 - 40);
+            allKnobsWork = allKnobsWork && up > 0.0f && param->getValue() < up;
+        }
+        p.click (107);
+    }
+    for (int i = 0; i < dimma::Surface::numFaders; ++i)
+        reached.insert (dimma::Surface::fader (i).id);
+    check (allKnobsWork, "all 48 knobs turn their setting up and down");
+    check ((int) reached.size() == synth.getParameters().size(), "all " + juce::String ((int) reached.size()) + " settings can be reached");
+
+    // Faders wait until they meet the sound
+    synth.loadFactoryPreset (0);
+    p.ticks (1);
+    const auto now = [&] { return synth.apvts.getParameter ("cutoff")->getValue(); };
+    const float before = now();
+    const int at = juce::roundToInt (before * 127.0f);
+    p.sent.clear();
+    p.control (5, at - 20);
+    check (juce::exactlyEqual (now(), before) && p.wrote ("move up"), "a fader in the wrong place changes nothing, and says which way to go");
+    p.control (5, at + 6);
+    p.control (5, 120);
+    check (std::abs (now() - 120.0f / 127.0f) < 0.005f, "once it has passed the value it takes over");
+    synth.loadFactoryPreset (1);
+    p.ticks (1);
+    const float next = now();
+    p.control (5, 119);
+    check (juce::exactlyEqual (now(), next), "and has to catch it again after a new preset");
+
+    // Notes
+    synth.loadFactoryPreset (0);
+    p.button (45, true);
+    const bool plays = peak (r.run (0.5, {}), 0.0, 0.5, 48000.0) > 0.01f && synth.engine.displayRoot == 48;
+    p.button (45, false);
+    check (plays && ! p.surface.hands.any(), "the first button plays C, and lets go");
+    p.click (116); // hold, with nothing played: starts by itself
+    r.run (0.1, {});
+    const bool started = synth.engine.displayRoot == 48;
+    p.click (47);
+    r.run (2.0, {});
+    check (started && synth.engine.displayRoot == 51 && p.surface.hands.any(), "with hold on it keeps playing and moves to the next button");
+    p.click (47);
+    check (! p.surface.hands.any(), "the same button again stops it");
+    p.click (45);
+    synth.panic();
+    p.ticks (1);
+    check (! p.surface.hands.any(), "Panic in the window is noticed");
+    p.click (116);
+
+    // Steps, key, tempo
+    p.click (66);
+    const auto steps = synth.currentSteps();
+    p.click (37);
+    const auto changed = synth.currentSteps();
+    check (changed[0] != steps[0] && ! p.surface.hands.any(), "in step mode the buttons change the pattern and play nothing");
+    p.click (66);
+    p.shift (true);
+    p.click (37 + 9);
+    p.click (37 + 14);
+    p.shift (false);
+    check (p.surface.keyText() == "A major" && p.surface.padNote (8) == 45 && p.surface.padNote (10) == 49 && ! p.surface.hands.any(), "Shift and the buttons choose the key");
+    p.click (65);
+    check (p.surface.padNote (8) == 48 && p.surface.padNote (0) == 49 && p.surface.padNote (2) == -1, "Solo/Arm turns them into a piano");
+
+    // Its own modes are left alone
+    p.surface.receive ({ 0xb6, 30, 6 });
+    p.ticks (1);
+    p.sent.clear();
+    synth.loadFactoryPreset (2);
+    p.ticks (30);
+    const bool quiet = p.sent.empty();
+    p.surface.receive ({ 0xb6, 30, 2 });
+    p.ticks (30);
+    check (quiet && ! p.sent.empty(), "nothing is drawn over the controller's own modes, and all comes back after");
+    p.sent.clear();
+    p.surface.disconnect();
+    check (! p.sent.empty() && p.sent.back().getRawData()[0] == 0x9f && p.sent.back().getRawData()[2] == 0, "it is handed back when Dimma closes");
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -1273,7 +1420,8 @@ int main (int argc, char** argv)
         { "patterns", testPatterns }, { "timing", testTiming },   { "chords", testChords },     { "playing", testTriggerAndSilence },
         { "person", testPlayingLikeAPerson }, { "bypass", testBypass }, { "delay", testDelayTime }, { "even", testEvenness },
         { "sound", testSound },       { "state", testState },     { "host", testHostAndHistory }, { "editor", testEditor },
-        { "presets", testPresets },   { "abuse", testAbuse },     { "phone", testPhone } };
+        { "presets", testPresets },   { "abuse", testAbuse },     { "phone", testPhone },
+        { "panel", testPanel } };
     for (auto& [name, run] : groups)
         if (args.isEmpty() || args.contains (name))
             run();
