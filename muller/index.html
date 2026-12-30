@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Muller</title>
+<meta name="description" content="Bassynt i webbläsaren. Djupa subbasar, Reese och varma deep house-basar att spela, forma och spara.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1c110d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Muller">
+<link rel="manifest" href="muller.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preload" href="fonts/bagel.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <h1>Muller</h1>
+  <div class="transport">
+    <button id="play" class="big" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4.5v15l12-7.5z"/><path class="i-stop" d="M6 6h12v12H6z"/></svg><span>Starta</span></button>
+    <button id="rec" aria-pressed="false" title="Spela in dina toner i mönstret"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/></svg><span>Spela in</span></button>
+    <div class="tempo"><button id="slower" aria-label="Långsammare">−</button><output id="bpm" aria-label="Tempo">122</output><button id="faster" aria-label="Snabbare">+</button></div>
+  </div>
+  <div class="tools">
+    <button id="undo" aria-label="Ångra" title="Ångra"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M9 5 4 10l5 5M4.5 10H14a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
+    <button id="redo" aria-label="Gör om" title="Gör om"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="m15 5 5 5-5 5M19.5 10H10a5.5 5.5 0 0 0 0 11h3"/></svg></button>
+    <button id="save">Spara</button>
+    <details id="more"><summary>Mer</summary><div>
+      <button id="link">Kopiera länk till ljudet</button>
+      <button id="wav">Ladda ner basen som WAV</button>
+      <button id="midi">Koppla in MIDI</button>
+      <button id="learn" hidden aria-pressed="false">Lär in en ratt på din kontroller</button>
+    </div></details>
+  </div>
+</header>
+
+<div id="tabs" role="tablist" aria-label="Ljudbank"></div>
+<div id="sounds" role="group" aria-label="Ljud i sektionen"></div>
+
+<main>
+  <section id="stage" aria-label="Ljudet">
+    <div class="title">
+      <button id="prev" aria-label="Föregående ljud"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="m15 5-7 7 7 7"/></svg></button>
+      <div><h2 id="name"></h2><p id="about"></p></div>
+      <button id="next" aria-label="Nästa ljud"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="m9 5 7 7-7 7"/></svg></button>
+    </div>
+    <div class="cone"><canvas id="cone" aria-hidden="true"></canvas></div>
+    <p class="tip">Dra i konen: höger blir ljusare, upp vassare.</p>
+    <div class="acts"><button id="dice">Överraska mig</button><button id="reset">Återställ</button><button id="del" hidden>Ta bort</button></div>
+  </section>
+
+  <section id="panel" aria-label="Reglage">
+    <div id="macros" class="knobs"></div>
+    <div id="views" role="tablist" aria-label="Fler reglage"></div>
+    <div id="view"></div>
+  </section>
+</main>
+
+<section id="keys" aria-label="Spela">
+  <div class="bar">
+    <label>Tonart <select id="key"></select></label>
+    <label><span class="wide">Skala</span> <select id="scale" aria-label="Skala"></select></label>
+    <div class="oct"><button id="down" aria-label="En oktav ned">−</button><output id="oct">Oktav 1</output><button id="up" aria-label="En oktav upp">+</button></div>
+    <p id="how"></p>
+  </div>
+  <div id="pads"></div>
+</section>
+
+<dialog id="ask"><form method="dialog">
+  <label for="newname">Vad ska ljudet heta?</label>
+  <input id="newname" maxlength="28" autocomplete="off" required>
+  <div><button type="button" id="cancel">Avbryt</button><button id="ok" value="ok">Spara ljudet</button></div>
+</form></dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>
