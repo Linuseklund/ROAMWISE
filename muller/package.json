@@ -1,1 +1,0 @@
-{"type":"module","private":true,"name":"muller","version":"1.0.0","scripts":{"test":"node --test test/engine.test.mjs","test:app":"node --test test/app.test.mjs","levels":"node test/levels.mjs"}}
