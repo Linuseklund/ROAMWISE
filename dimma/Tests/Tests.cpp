@@ -1258,19 +1258,28 @@ int shot (const juce::File& file)
 // A pretend Launch Control XL 3, which answers like the real one.
 struct Panel
 {
-    explicit Panel (Rig& r) : rig (r), surface (r.synth)
+    explicit Panel (Rig& r, int misses = 0) : rig (r), deaf (misses), surface (r.synth)
     {
+        features[30] = 29; // it was last used in its own mode 16
         surface.send = [this] (const juce::MidiMessage& m)
         {
             sent.push_back (m);
             const auto* d = m.getRawData();
             if (m.getRawDataSize() == 3 && d[0] == 0x9f && d[1] == 0x0c)
                 surface.receive (m);
-            else if (m.getRawDataSize() == 3 && d[0] == 0xb6 && d[1] == 30)
-                surface.receive (m);
+            else if (m.getRawDataSize() == 3 && deaf > 0)
+                --deaf; // the real one misses messages just after the switch
+            else if (m.getRawDataSize() == 3 && d[0] == 0xb6)
+            {
+                features[d[1]] = d[2];
+                if (d[1] == 30)
+                    surface.receive (m);
+            }
+            else if (m.getRawDataSize() == 3 && d[0] == 0xb7)
+                surface.receive ({ 0xb6, d[1], features[d[1]] });
         };
         surface.connect();
-        ticks (30);
+        ticks (90);
     }
 
     void ticks (int n)                { for (int i = 0; i < n; ++i) surface.tick(); }
@@ -1290,6 +1299,8 @@ struct Panel
 
     Rig& rig;
     std::vector<juce::MidiMessage> sent;
+    std::map<int, int> features;
+    int deaf = 0;
     dimma::Surface surface;
 };
 
@@ -1388,18 +1399,30 @@ void testPanel()
     check (p.surface.padNote (8) == 48 && p.surface.padNote (0) == 49 && p.surface.padNote (2) == -1, "Solo/Arm turns them into a piano");
 
     // Its own modes are left alone
+    p.features[30] = 6;
     p.surface.receive ({ 0xb6, 30, 6 });
     p.ticks (1);
     p.sent.clear();
     synth.loadFactoryPreset (2);
     p.ticks (30);
     const bool quiet = p.sent.empty();
-    p.surface.receive ({ 0xb6, 30, 2 });
+    p.surface.takeOver(); // coming back to the window, or a click on the line at the bottom
     p.ticks (30);
-    check (quiet && ! p.sent.empty(), "nothing is drawn over the controller's own modes, and all comes back after");
+    check (p.surface.isReady() && quiet && ! p.sent.empty(), "nothing is drawn over the controller's own modes, and all comes back after");
     p.sent.clear();
     p.surface.disconnect();
     check (! p.sent.empty() && p.sent.back().getRawData()[0] == 0x9f && p.sent.back().getRawData()[2] == 0, "it is handed back when Dimma closes");
+
+    // As it went the first time on the real thing
+    bool allGood = true;
+    for (int misses = 1; misses <= 12; ++misses)
+    {
+        Rig other;
+        Panel slow (other, misses);
+        slow.ticks (60);
+        allGood = allGood && slow.surface.isReady() && slow.features[30] == 2 && slow.features[69] == 127 && slow.features[72] == 127 && slow.features[73] == 127;
+    }
+    check (allGood, "a controller that misses the first messages still ends up in the right mode, all three knob rows too");
 }
 } // namespace
 

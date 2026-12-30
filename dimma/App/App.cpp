@@ -353,6 +353,9 @@ public:
             stage.addAndMakeVisible (c);
         stage.addChildComponent (map);
 
+        stage.addAndMakeVisible (takeBack);
+        takeBack.setAlpha (0.0f);
+        takeBack.onClick   = [this] { machine.surface.takeOver(); };
         hold.onClick       = [this] { machine.surface.setHold (! machine.surface.hands.hold()); };
         record.onClick     = [this] { machine.toggleRecording(); };
         controller.onClick = [this] { map.setVisible (! map.isVisible()); };
@@ -376,6 +379,7 @@ public:
         stage.setBounds (0, 0, width, height);
         map.setBounds (0, 0, width, DimmaEditor::baseHeight);
         status.setBounds (20, DimmaEditor::baseHeight + 4, 760, 26);
+        takeBack.setBounds (status.getBounds());
         int right = width - 20;
         for (auto* b : { &audio, &controller, &record, &hold })
         {
@@ -419,7 +423,7 @@ private:
 
         auto& s = machine.surface;
         const String panel = ! s.isConnected() ? "Launch Control XL 3 not found. Connect it with USB."
-                           : ! s.isReady()     ? "Launch Control XL 3 is in another mode. Press Mode and DAW Control on it."
+                           : ! s.isReady()     ? "Launch Control XL 3 is in one of its own modes. Click here to take it back."
                                                : "Launch Control XL 3: page " + String (s.page + 1) + ", buttons " + s.padsText();
         status.show (panel, machine.audioText() + (s.recording ? ". Recording to Music/Dimma" : "")
                                 + (s.isConnected() ? "" : ". The keys A to L play too, space holds."));
@@ -465,7 +469,7 @@ private:
     juce::Component stage;
     Map map;
     HintLine status;
-    BarButton hold { "Hold" }, record { "Record" }, controller { "Controller" }, audio { "Audio" };
+    BarButton takeBack { "Use the Launch Control XL 3" }, hold { "Hold" }, record { "Record" }, controller { "Controller" }, audio { "Audio" };
     juce::Array<int> typed;
 };
 
@@ -493,6 +497,13 @@ public:
     }
 
     ~Window() override { machine.settings->setValue ("window", getWindowStateAsString()); }
+
+    void activeWindowStatusChanged() override
+    {
+        DocumentWindow::activeWindowStatusChanged();
+        if (isActiveWindow())
+            machine.surface.takeOver();
+    }
 
     void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
 

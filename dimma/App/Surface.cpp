@@ -13,7 +13,9 @@ constexpr int firstFader = 5, firstKnob = 13, firstPad = 37, firstRelative = 77;
 constexpr int soloArm = 65, muteSelect = 66, trackRight = 102, trackLeft = 103, novation = 104,
               pageUp = 106, pageDown = 107, playButton = 116, recordButton = 118;
 constexpr int stationaryScreen = 53, passingScreen = 54;
-constexpr int featureChannel = 0xb6, modeSelect = 30, shiftButton = 63;
+constexpr int featureChannel = 0xb6, askChannel = 0xb7, modeSelect = 30, shiftButton = 63, fadersCatch = 70, touchEvents = 71;
+constexpr int dawControl = 2;
+constexpr std::array<int, 3> relativeRows { 69, 72, 73 };
 constexpr int playFinger = 99;
 
 constexpr juce::uint32 green = 0xff40d060, blue = 0xff4090ff, teal = 0xff20d0a8, amber = 0xffffa020, red = 0xffff4030,
@@ -465,6 +467,10 @@ void Surface::receive (const juce::MidiMessage& m)
         shift = value > 0;
         return;
     }
+    if (status == featureChannel)
+        for (size_t row = 0; row < relativeRows.size(); ++row)
+            if (cc == relativeRows[row])
+                relative[row] = value > 0;
     const bool modeReport = status == featureChannel && cc == modeSelect;
     if (status != 0xb0 && ! modeReport)
         return;
@@ -491,7 +497,9 @@ void Surface::connect()
     inDawMode = false;
     mode = 0;
     sinceConnect = 0;
-    wakeIn = 12; // it needs a moment before it listens to the rest
+    insist = true;
+    for (auto& r : relative)
+        r = false;
     resendAll();
     if (send)
         send ({ 0x9f, 0x0c, 0x7f });
@@ -501,7 +509,8 @@ void Surface::disconnect()
 {
     if (online && send)
     {
-        setRelative (false);
+        for (int row : relativeRows)
+            send ({ featureChannel, row, 0 });
         send ({ 0x9f, 0x0c, 0x00 }); // back to the controller's own modes
     }
     online = false;
@@ -512,13 +521,29 @@ void Surface::disconnect()
         hands.release (i);
 }
 
-void Surface::setRelative (bool on)
+// Right after it is switched to DAW mode the controller misses some of what it
+// is told. So nothing is taken for granted: say it, ask, and say it again until
+// the answer is right.
+void Surface::settle()
 {
-    for (int row : { 69, 72, 73 })
-        send ({ featureChannel, row, on ? 127 : 0 });
-    if (on)
-        for (int feature : { 70, 71 }) // we do the fader pickup, and touch is not used
-            send ({ featureChannel, feature, 0 });
+    if (! inDawMode || sinceConnect % 15 != 0)
+        return;
+    if (insist)
+    {
+        send ({ featureChannel, modeSelect, dawControl });
+        send ({ askChannel, modeSelect, 0 });
+        return;
+    }
+    if (! isReady())
+        return;
+    for (size_t row = 0; row < relativeRows.size(); ++row)
+        if (! relative[row])
+        {
+            for (int feature : { fadersCatch, touchEvents }) // we catch the faders ourselves, and touch is not used
+                send ({ featureChannel, feature, 0 });
+            send ({ featureChannel, relativeRows[row], 127 });
+            send ({ askChannel, relativeRows[row], 0 });
+        }
 }
 
 void Surface::tick()
@@ -528,14 +553,8 @@ void Surface::tick()
     if (online)
     {
         ++sinceConnect;
-        if (wakeIn > 0 && --wakeIn == 0)
-        {
-            send ({ featureChannel, modeSelect, 2 });
-            setRelative (true);
-            if (inDawMode)
-                mode = 2;
-        }
-        if (! inDawMode && sinceConnect > 300) // restarted, or let go by another program
+        settle();
+        if (! inDawMode && sinceConnect > 120) // it never heard us, restarted, or was let go by another program
             connect();
     }
 
@@ -553,9 +572,12 @@ void Surface::tick()
         }
         const bool was = isReady();
         mode = e.value;
+        if (isReady())
+            insist = false; // from here on, choosing another mode on the controller is respected
         if (isReady() && ! was)
         {
-            setRelative (true);
+            for (auto& r : relative)
+                r = false;
             resendAll();
         }
     }
@@ -570,7 +592,7 @@ void Surface::tick()
         if (const int at = moved[(size_t) i].exchange (-1); at >= 0)
             slide (i, at);
 
-    if (isReady() && wakeIn == 0)
+    if (isReady())
     {
         refresh();
         flush();

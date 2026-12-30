@@ -65,6 +65,7 @@ public:
     void connect();
     void disconnect();
     void tick(); // 60 times a second
+    void takeOver() { insist = online && ! isReady(); } // back from one of the controller's own modes
     static bool isPort (const juce::String& name) { return name.containsIgnoreCase ("LCXL3") && name.containsIgnoreCase ("DAW"); }
 
     bool isConnected() const { return online; }
@@ -115,7 +116,7 @@ private:
     Bytes text (int target, int field, const juce::String&) const;
     void showControl (int cc, const Control&, const juce::String& note = {});
     void say (const juce::String& first, const juce::String& second);
-    void setRelative (bool);
+    void settle();
     void refresh();
     void flush();
     void resendAll() { for (auto& s : shown) s.second.sent.clear(); }
@@ -123,7 +124,9 @@ private:
     DimmaProcessor& processor;
     bool online = false;
     std::atomic<bool> inDawMode { false }, shift { false };
-    int  mode = 0, wakeIn = 0, sinceConnect = 0, lastNote = -1;
+    int  mode = 0, sinceConnect = 0, lastNote = -1;
+    bool insist = false;                       // ask for our mode until it is confirmed
+    std::array<std::atomic<bool>, 3> relative {}; // which knob rows have confirmed that they send turns, not positions
 
     juce::CriticalSection eventLock;
     std::vector<Event> events;
