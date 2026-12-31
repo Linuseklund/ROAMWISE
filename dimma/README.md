@@ -14,7 +14,7 @@ gjorda från grunden, utan att titta i dess källkod.
 
 | Del | Vad den gör |
 | --- | --- |
-| **Rhythm** | 64 mönster och ett eget. Klicka på stegen för accent, normal, svag eller av. *Pattern* spelar mönstret medan du håller en tangent, *MIDI* slår ackordet en gång per tryck. |
+| **Rhythm** | 64 mönster och ett eget, på 16 eller 32 steg. Klicka på stegen för accent, normal, svag eller av. *Pattern* spelar mönstret medan du håller en tangent, *MIDI* slår ackordet en gång per tryck. |
 | **Chord** | 13 ackordtyper. *Thru* spelar de toner du håller ned, som de är. |
 | **Oscillators** | Två oscillatorer med åtta vågformer, FM, detune och sub. |
 | **Filter** | 24 dB lågpass, bandpass eller högpass, med envelope per slag och långsam LFO. |
@@ -46,7 +46,8 @@ varje reglage gör just nu.
 | 8 reglage | Cutoff, Envelope, Decay, Drive, Delay feedback, Delay mix, Reverb mix, Volume. Ett reglage som står fel tar över först när det passerar ljudets värde |
 | 16 knappar | Toner i vald skala, övre raden en oktav upp |
 | Solo/Arm | Byter mellan skala och piano. Med Shift: Pattern eller MIDI |
-| Mute/Select | Gör knapparna till rytmens 16 steg |
+| Mute/Select | Gör knapparna till rytmens steg. Med 32 steg visar ett tryck till steg 17 till 32 |
+| Shift + Mute/Select | 16 eller 32 steg |
 | Play | *Hold*: tonen ligger kvar. Med Shift: tystar allt |
 | Track | Förra och nästa ljud. Med Shift: ångra och gör om |
 | Page | Rattsida. Med Shift: oktav |

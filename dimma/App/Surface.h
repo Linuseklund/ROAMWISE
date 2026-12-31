@@ -81,7 +81,8 @@ public:
     int          padNote (int index) const; // -1 for none
     juce::String padText (int index) const;
     bool         padLit (int index) const;
-    juce::String padsText() const;          // "C minor", "Piano", "Steps"
+    int          firstStep() const;         // the buttons show 16 steps at a time
+    juce::String padsText() const;          // "C minor", "Piano", "Steps 17 to 32"
     juce::String keyText() const;
 
     void setPage (int);
@@ -124,6 +125,7 @@ private:
     DimmaProcessor& processor;
     bool online = false;
     std::atomic<bool> inDawMode { false }, shift { false };
+    bool secondHalf = false;
     int  mode = 0, sinceConnect = 0, lastNote = -1;
     bool insist = false;                       // ask for our mode until it is confirmed
     std::array<std::atomic<bool>, 3> relative {}; // which knob rows have confirmed that they send turns, not positions

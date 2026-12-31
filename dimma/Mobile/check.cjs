@@ -49,5 +49,5 @@ let tame = true;
 for (let seed = 1; seed <= 12; ++seed)
   tame &&= dice.roll(DATA.presets[0].values, -1, seed).every((v, i) => v >= DATA.params[i].lo - 1e-3 && v <= DATA.params[i].hi + 1e-3);
 check(tame, `dice stay in range, ${((performance.now() - began) / 12).toFixed(0)} ms a roll`);
-check(new Set(dice.pattern(5)).size > 1, "a generated rhythm has hits and rests");
+check([16, 32].every((n) => { const p = dice.pattern(n, 5); return p.length === n && new Set(p).size > 1; }), "a generated rhythm has hits and rests, 16 or 32 steps");
 process.exit(failures ? 1 : 0);

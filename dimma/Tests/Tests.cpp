@@ -309,6 +309,73 @@ void testChords()
     }
 }
 
+void testLength()
+{
+    std::cout << "16 and 32 steps\n";
+    {
+        Rig r;
+        blips (r);
+        r.set ("pattern", 0.0f); // One hit
+        r.host.bpm = 240.0;      // a sixteenth is 1/16 s, 32 of them 2 s
+        r.synth.setPatternLength (32);
+        r.synth.setStep (16, stepOff);
+        r.synth.setStep (27, stepAccent);
+        const auto found = onsets (r.run (3.9, { { 0.0, 48, 100 } }), 0.01f, 2000);
+        const int expected[] = { 0, 27, 32, 59 };
+        bool ok = found.size() == 4;
+        for (size_t i = 0; ok && i < 4; ++i)
+            ok = std::abs (found[i] / 48000.0 - expected[i] / 16.0) < 0.0015;
+        check (ok, "the second half plays its own steps, and it all comes round after 32");
+    }
+    {
+        Rig a, b;
+        b.synth.setPatternLength (32);
+        const auto x = a.run (4.5, { { 0.0, 48, 100 } }), y = b.run (4.5, { { 0.0, 48, 100 } });
+        float apart = 0.0f;
+        for (int i = 0; i < x.getNumSamples(); ++i)
+            apart = juce::jmax (apart, std::abs (x.getSample (0, i) - y.getSample (0, i)));
+        check (apart <= 0.0f && b.synth.isModified(), "going to 32 changes nothing you hear until a step is changed");
+        const auto before = b.synth.currentSteps();
+        b.synth.setPatternLength (16);
+        check (b.synth.currentSteps() == a.synth.currentSteps(), "and back to 16 is the first half");
+        b.synth.undo();
+        check (b.synth.currentSteps() == before, "undo brings the second half back");
+    }
+    {
+        Rig r;
+        r.synth.setPatternLength (32);
+        r.synth.setStep (20, stepGhost);
+        const auto steps = r.synth.currentSteps();
+        juce::MemoryBlock data;
+        r.synth.getStateInformation (data);
+        const auto file = juce::File::createTempFile (".dimma");
+        r.synth.savePresetFile (file);
+        Rig project, preset;
+        project.synth.setStateInformation (data.getData(), (int) data.getSize());
+        preset.synth.loadPresetFile (file);
+        check (project.synth.currentSteps() == steps && preset.synth.currentSteps() == steps, "32 steps are saved in projects and presets");
+        juce::String text;
+        for (int i = 0; i < 32; ++i)
+            text << steps[i];
+        file.replaceWithText (file.loadFileAsString().replace (text, "3000200010002000"));
+        preset.synth.loadPresetFile (file);
+        check (preset.synth.currentSteps().length == 16 && preset.synth.currentSteps()[0] == stepAccent && preset.synth.currentSteps()[4] == stepNormal, "presets from before, with 16, still load");
+        file.deleteFile();
+    }
+    {
+        Dice dice;
+        bool different = true, sized = true;
+        for (int seed = 0; seed < 500; ++seed)
+        {
+            dice.random.setSeed (seed);
+            const auto s = dice.pattern (32);
+            different = different && ! (s == s.withLength (16).withLength (32));
+            sized = sized && dice.pattern (16).length == 16 && s.length == 32;
+        }
+        check (different && sized, "Generate makes 32 steps that are never the same 16 twice");
+    }
+}
+
 void testTriggerAndSilence()
 {
     std::cout << "Playing\n";
@@ -1036,22 +1103,16 @@ std::array<float, dimmaNumValues> valuesInOrder (const DimmaProcessor& synth)
     return v;
 }
 
-std::array<int32_t, dimmaNumSteps> stepsInOrder (const DimmaProcessor& synth)
-{
-    std::array<int32_t, dimmaNumSteps> s {};
-    const auto now = synth.currentSteps();
-    std::copy (now.begin(), now.end(), s.begin());
-    return s;
-}
+std::vector<int32_t> stepsInOrder (const Steps& now) { return { now.level.begin(), now.level.begin() + now.length }; }
 
 const std::vector<NoteEvent> phoneTune { { 0.0, 48, 100 }, { 0.75, 48, 0 }, { 0.75, 53, 100 }, { 1.5, 53, 0 } };
 
-juce::AudioBuffer<float> phoneRender (const std::array<float, dimmaNumValues>& values, const std::array<int32_t, dimmaNumSteps>& steps, int samples)
+juce::AudioBuffer<float> phoneRender (const std::array<float, dimmaNumValues>& values, const std::vector<int32_t>& steps, int samples)
 {
     juce::AudioBuffer<float> out (2, samples);
     auto* core = dimmaCreate();
     dimmaPrepare (core, 48000.0, 128);
-    dimmaSet (core, values.data(), steps.data());
+    dimmaSet (core, values.data(), steps.data(), (int) steps.size());
     for (int pos = 0; pos < samples; pos += 128)
     {
         for (const auto& e : phoneTune)
@@ -1096,7 +1157,7 @@ juce::String phoneData()
     }
     js << "],\npatterns: [\n";
     for (int i = 0; i < userPattern; ++i)
-        js << "{name:" << quoted (juce::String::fromUTF8 (patterns[(size_t) i].name)) << ",steps:" << list (factorySteps (i)) << "},\n";
+        js << "{name:" << quoted (juce::String::fromUTF8 (patterns[(size_t) i].name)) << ",steps:" << list (stepsInOrder (factorySteps (i))) << "},\n";
     js << "],\nchords: [\n";
     for (const auto& c : chordTypes)
         js << quoted (c.suffix) << ",\n";
@@ -1139,7 +1200,7 @@ void testPhone()
             dimmaRender (core, b.getWritePointer (0), b.getWritePointer (1), 128);
         const bool silent = b.getMagnitude (0, 128) <= 0.0f;
         DimmaProcessor synth;
-        dimmaSet (core, valuesInOrder (synth).data(), stepsInOrder (synth).data());
+        dimmaSet (core, valuesInOrder (synth).data(), stepsInOrder (synth.currentSteps()).data(), numSteps);
         float loudest = 0.0f;
         for (int i = 0; i < 200; ++i)
         {
@@ -1160,10 +1221,33 @@ void testPhone()
         for (auto& e : tune) // the phone hears its keys at the start of a block
             e.seconds = (int) (e.seconds * 48000.0) / 128 * 128 / 48000.0;
         const auto a = r.run (128 * 750 / 48000.0, tune);
-        const auto b = phoneRender (valuesInOrder (r.synth), stepsInOrder (r.synth), 128 * 750);
+        const auto b = phoneRender (valuesInOrder (r.synth), stepsInOrder (r.synth.currentSteps()), 128 * 750);
         for (int c = 0; c < 2; ++c)
             for (int n = 0; n < a.getNumSamples(); ++n)
                 worst = juce::jmax (worst, std::abs (a.getSample (c, n) - b.getSample (c, n)));
+    }
+    {
+        Rig r (48000.0, 128);
+        r.synth.setPlayHead (nullptr);
+        r.set ("rate", 5.0f); // 1/32, so that both halves are heard
+        r.set ("tempo", 200.0f);
+        r.synth.setPatternLength (32);
+        for (int i = 16; i < 32; ++i)
+            r.synth.setStep (i, i % 3);
+        const auto a = r.run (128 * 750 / 48000.0, { { 0.0, 48, 100 } });
+        auto* core = dimmaCreate();
+        dimmaPrepare (core, 48000.0, 128);
+        const auto steps = stepsInOrder (r.synth.currentSteps());
+        dimmaSet (core, valuesInOrder (r.synth).data(), steps.data(), (int) steps.size());
+        dimmaNote (core, 48, 100);
+        juce::AudioBuffer<float> b (2, a.getNumSamples());
+        for (int at = 0; at < b.getNumSamples(); at += 128)
+            dimmaRender (core, b.getWritePointer (0, at), b.getWritePointer (1, at), 128);
+        dimmaDestroy (core);
+        float apart = 0.0f;
+        for (int n = 0; n < a.getNumSamples(); ++n)
+            apart = juce::jmax (apart, std::abs (a.getSample (0, n) - b.getSample (0, n)));
+        check (steps.size() == 32 && apart < 1.0e-5f, "32 steps sound the same as in the plug-in (" + juce::String (apart, 7) + ")");
     }
     check (worst < 1.0e-5f, "every preset sounds the same as in the plug-in (" + juce::String (worst, 7) + ")");
 }
@@ -1194,7 +1278,7 @@ int phone (const juce::File& folder)
     for (int i = 0; i < (int) factoryPresets().size(); ++i)
     {
         synth.loadFactoryPreset (i);
-        const auto out = phoneRender (valuesInOrder (synth), stepsInOrder (synth), 128 * 750);
+        const auto out = phoneRender (valuesInOrder (synth), stepsInOrder (synth.currentSteps()), 128 * 750);
         sound.write (out.getReadPointer (0), sizeof (float) * 128 * 750);
         sound.write (out.getReadPointer (1), sizeof (float) * 128 * 750);
     }
@@ -1389,7 +1473,16 @@ void testPanel()
     p.click (37);
     const auto changed = synth.currentSteps();
     check (changed[0] != steps[0] && ! p.surface.hands.any(), "in step mode the buttons change the pattern and play nothing");
+    p.shift (true);
     p.click (66);
+    p.shift (false);
+    p.click (66);
+    const auto thirtyTwo = synth.currentSteps();
+    p.click (37 + 4);
+    check (thirtyTwo.length == 32 && p.surface.padsText() == "Steps 17 to 32" && synth.currentSteps()[4] == thirtyTwo[4] && synth.currentSteps()[20] != thirtyTwo[20],
+           "Shift and Mute/Select makes it 32 steps, and one more press shows the last 16");
+    p.click (66);
+    check (p.surface.pads == dimma::Surface::Pads::scale, "the press after that gives the notes back");
     p.shift (true);
     p.click (37 + 9);
     p.click (37 + 14);
@@ -1440,7 +1533,7 @@ int main (int argc, char** argv)
         return phone (juce::File::getCurrentWorkingDirectory().getChildFile (args[1]));
 
     const std::pair<const char*, void (*)()> groups[] = {
-        { "patterns", testPatterns }, { "timing", testTiming },   { "chords", testChords },     { "playing", testTriggerAndSilence },
+        { "patterns", testPatterns }, { "timing", testTiming }, { "length", testLength },   { "chords", testChords },     { "playing", testTriggerAndSilence },
         { "person", testPlayingLikeAPerson }, { "bypass", testBypass }, { "delay", testDelayTime }, { "even", testEvenness },
         { "sound", testSound },       { "state", testState },     { "host", testHostAndHistory }, { "editor", testEditor },
         { "presets", testPresets },   { "abuse", testAbuse },     { "phone", testPhone },

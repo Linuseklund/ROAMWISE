@@ -5,7 +5,7 @@
 
 namespace dimma
 {
-inline constexpr int numSteps = 16;
+inline constexpr int numSteps = 16, maxSteps = 2 * numSteps; // a factory pattern, and your own at its longest
 
 enum StepLevel { stepOff, stepGhost, stepNormal, stepAccent };
 
@@ -99,13 +99,32 @@ inline constexpr int levelFromChar (char c)
     return c == '#' ? stepAccent : c == '+' ? stepNormal : c == '-' ? stepGhost : stepOff;
 }
 
-using Steps = std::array<int, numSteps>;
+// One round of a pattern, 16 or 32 steps. Whatever is past its end is off.
+struct Steps
+{
+    std::array<int, maxSteps> level {};
+    int length = numSteps;
+
+    int& operator[] (int i)       { return level[(size_t) i]; }
+    int  operator[] (int i) const { return level[(size_t) i]; }
+    bool operator== (const Steps&) const = default;
+
+    // Twice as long is the same rhythm played twice, ready to be changed.
+    Steps withLength (int newLength) const
+    {
+        Steps s;
+        s.length = newLength;
+        for (int i = 0; i < newLength; ++i)
+            s[i] = (*this)[i % length];
+        return s;
+    }
+};
 
 inline Steps factorySteps (int index)
 {
     Steps s {};
     if (index >= 0 && index < userPattern)
-        for (size_t i = 0; i < numSteps; ++i)
+        for (int i = 0; i < numSteps; ++i)
             s[i] = levelFromChar (patterns[(size_t) index].steps[i]);
     return s;
 }

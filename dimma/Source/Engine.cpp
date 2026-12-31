@@ -576,11 +576,12 @@ void Engine::publishChord (const Chord& chord, int root)
 //==============================================================================
 void Engine::fireStep (int64_t step)
 {
-    const int index = (int) (((step % numSteps) + numSteps) % numSteps);
+    const int length = p.steps.length;
+    const int index = (int) (((step % length) + length) % length);
     displayStep = index;
     samplesSinceStep = 0;
     lastStepStruck = false;
-    lastStepLevel = p.steps[(size_t) index];
+    lastStepLevel = p.steps[index];
     pendingStrike = -1;
 
     // With a transport, chance and phase depend only on the place in the song.

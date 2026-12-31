@@ -199,8 +199,10 @@ String Surface::keyText() const { return String (noteName (root)) + " " + scales
 
 String Surface::padsText() const
 {
-    return pads == Pads::steps ? String ("Steps") : pads == Pads::piano ? "Piano from " + String (noteName (0)) + String (lowestC() / 12 - 2) : keyText();
+    return pads == Pads::steps ? "Steps " + String (firstStep() + 1) + " to " + String (firstStep() + numPads) : pads == Pads::piano ? "Piano from " + String (noteName (0)) + String (lowestC() / 12 - 2) : keyText();
 }
+
+int Surface::firstStep() const { return secondHalf && processor.currentSteps().length > numPads ? numPads : 0; }
 
 int Surface::padNote (int index) const
 {
@@ -223,7 +225,7 @@ String Surface::padText (int index) const
     if (shift)
         return index < 12 ? String (noteName (index)) : String (scales()[(size_t) index - 12].name).replace (" pentatonic", " 5");
     if (pads == Pads::steps)
-        return String (index + 1);
+        return String (firstStep() + index + 1);
     const int note = padNote (index);
     return note < 0 ? String() : noteName (note) + String (note / 12 - 2);
 }
@@ -233,7 +235,7 @@ bool Surface::padLit (int index) const
     if (shift)
         return index < 12 ? root == index : scale == index - 12;
     if (pads == Pads::steps)
-        return processor.engine.displayStep == index;
+        return processor.engine.displayStep == firstStep() + index;
     return hands.sounding (index);
 }
 
@@ -294,7 +296,8 @@ void Surface::padPressed (int index)
     if (pads == Pads::steps)
     {
         static const char* names[] = { "Off", "Ghost", "Normal", "Accent" };
-        const int level = (processor.currentSteps()[(size_t) index] + stepAccent) % (stepAccent + 1); // one down, and round again
+        index += firstStep();
+        const int level = (processor.currentSteps()[index] + stepAccent) % (stepAccent + 1); // one down, and round again
         processor.rememberForUndo();
         processor.setStep (index, level);
         say ("Step " + String (index + 1), names[level]);
@@ -373,7 +376,22 @@ void Surface::button (const Event& e)
             break;
 
         case muteSelect:
-            pads = pads == Pads::steps ? Pads::scale : Pads::steps;
+            if (shift)
+            {
+                const bool isLong = processor.currentSteps().length > numPads;
+                processor.setPatternLength (isLong ? numSteps : maxSteps);
+                say ("Pattern", isLong ? "16 steps" : "32 steps");
+                break;
+            }
+            if (pads != Pads::steps) // notes, the first 16 steps, the last 16 if there are any, notes
+            {
+                pads = Pads::steps;
+                secondHalf = false;
+            }
+            else if (firstStep() == 0 && processor.currentSteps().length > numPads)
+                secondHalf = true;
+            else
+                pads = Pads::scale;
             say ("Buttons", padsText());
             break;
 
@@ -660,7 +678,7 @@ void Surface::refresh()
         else if (pads == Pads::steps)
         {
             static constexpr float levels[] = { 0.0f, 0.08f, 0.3f, 1.0f };
-            c = padLit (i) ? Colour (lamp) : dimmed (Colour (teal), levels[steps[(size_t) i]]);
+            c = padLit (i) ? Colour (lamp) : dimmed (Colour (teal), levels[steps[firstStep() + i]]);
         }
         else if (padNote (i) < 0)
             c = juce::Colours::black;

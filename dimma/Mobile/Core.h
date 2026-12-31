@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-enum { dimmaNumValues = 50, dimmaNumSteps = 16 };
+enum { dimmaNumValues = 50, dimmaMaxSteps = 32 };
 
 typedef struct Dimma Dimma;
 
@@ -18,8 +18,8 @@ void   dimmaDestroy (Dimma*);
 void   dimmaPrepare (Dimma*, double sampleRate, int maxFrames);
 void   dimmaRender (Dimma*, float* left, float* right, int frames);
 
-// Values in real units, in the order of DIMMA_PARAMETERS; steps are 0 to 3.
-void dimmaSet (Dimma*, const float* values, const int32_t* steps);
+// Values in real units, in the order of DIMMA_PARAMETERS; 16 or 32 steps, each 0 to 3.
+void dimmaSet (Dimma*, const float* values, const int32_t* steps, int numSteps);
 void dimmaNote (Dimma*, int note, int velocity); // velocity 0 lets go
 void dimmaPanic (Dimma*);
 
@@ -32,7 +32,7 @@ enum { dimmaWaveLength = 2048 };
 
 // Slow (up to a second): not for an audio thread. A module below 0 rolls everything.
 void dimmaRoll (Dimma*, float* values, int module, uint32_t seed);
-void dimmaPattern (Dimma*, int32_t* steps, uint32_t seed);
+void dimmaPattern (Dimma*, int32_t* steps, int numSteps, uint32_t seed);
 
 #ifdef __cplusplus
 }

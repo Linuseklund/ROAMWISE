@@ -14,7 +14,7 @@ const Sound = (() => {
       note: (note, velocity) => app.postMessage(["note", note, velocity]),
       panic: () => app.postMessage(["panic"]),
       roll: (values, module) => app.postMessage(["roll", values, module, seed()]),
-      pattern: () => app.postMessage(["pattern", seed()]),
+      pattern: (length) => app.postMessage(["pattern", length, seed()]),
       wake() {},
       listen() {},
       heard(six, samples, rate) { // called by the app
@@ -93,7 +93,7 @@ const Sound = (() => {
     note: (note, velocity) => send("note", note, velocity),
     panic: () => send("panic"),
     roll: (values, module) => dice("roll", values, module, seed()),
-    pattern: () => dice("pattern", seed()),
+    pattern: (length) => dice("pattern", length, seed()),
     wake() { if (context && context.state !== "running") context.resume().catch(() => {}); },
     listen() {
       if (!analyser) return;

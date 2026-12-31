@@ -14,7 +14,7 @@ public:
     static constexpr auto everything = { Module::rhythm, Module::chord, Module::oscillators, Module::filter,
                                          Module::distortion, Module::phaser, Module::delay, Module::reverb };
 
-    Steps  pattern();
+    Steps  pattern (int length);
     Values roll (const Values& before, std::initializer_list<Module>);
 
     juce::Random random;

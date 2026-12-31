@@ -316,7 +316,7 @@ public:
             { 420.0f, "Novation logo", "Tap the tempo",         "" },
             { 496.0f, "Shift + buttons", "1 to 12: key",        "13 to 16: scale" },
             { 606.0f, "Solo / Arm",    "Scale or piano",        "Shift: trigger mode" },
-            { 670.0f, "Mute / Select", "The 16 steps",          "" } };
+            { 670.0f, "Mute / Select", "The steps, 16 at a time", "Shift: 16 or 32 steps" } };
         for (const auto& [y, name, what, shifted] : side)
         {
             const auto text = [&] (const char* s, float dy, juce::Colour c, float size, bool bold)

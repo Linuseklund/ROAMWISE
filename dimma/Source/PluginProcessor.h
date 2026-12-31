@@ -52,7 +52,8 @@ public:
     Steps currentSteps() const;
     void  setStep (int index, int level); // turns a factory pattern into your own
     void  setPattern (int index, bool asGesture = false);
-    void  generatePattern();
+    void  setPatternLength (int steps);   // 16 or 32, and it does so too
+    void  generatePattern();              // as long as the one there is
 
     void randomise (Module);
     void randomiseAll();
@@ -125,7 +126,8 @@ private:
        #undef X
     } raw;
 
-    std::array<std::atomic<int>, numSteps> userSteps {};
+    std::array<std::atomic<int>, maxSteps> userSteps {};
+    std::atomic<int> userLength { numSteps };
     std::atomic<int> currentProgram { 0 };
 
     // Hosts may load state from other threads than the one drawing the name.

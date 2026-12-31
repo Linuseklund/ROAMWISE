@@ -90,7 +90,7 @@ final class Link: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegat
         case "note": player.note(whole(1), velocity: whole(2))
         case "panic": player.panic()
         case "roll": return (await dice.roll(floats(1), module: whole(2), seed: seed(3)).map { NSNumber(value: $0) }, nil)
-        case "pattern": return (await dice.pattern(seed: seed(1)).map { NSNumber(value: $0) }, nil)
+        case "pattern": return (await dice.pattern(length: whole(1), seed: seed(2)).map { NSNumber(value: $0) }, nil)
         default: return (nil, "not understood")
         }
         return (true, nil)

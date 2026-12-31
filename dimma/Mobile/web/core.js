@@ -9,7 +9,7 @@ globalThis.DimmaCore = class {
     const floats = (n) => new Float32Array(x.memory.buffer, x.malloc(n * 4), n);
     const ints = (n) => new Int32Array(x.memory.buffer, x.malloc(n * 4), n);
     this.values = floats(50);
-    this.steps = ints(16);
+    this.steps = ints(32);
     this.six = ints(6);
     if (sampleRate) {
       this.left = floats(frames);
@@ -20,7 +20,7 @@ globalThis.DimmaCore = class {
   set(values, steps) {
     this.values.set(values);
     this.steps.set(steps);
-    this.x.dimmaSet(this.me, this.values.byteOffset, this.steps.byteOffset);
+    this.x.dimmaSet(this.me, this.values.byteOffset, this.steps.byteOffset, steps.length);
   }
   note(note, velocity) { this.x.dimmaNote(this.me, note, velocity); }
   panic() { this.x.dimmaPanic(this.me); }
@@ -41,8 +41,8 @@ globalThis.DimmaCore = class {
     this.x.dimmaRoll(this.me, this.values.byteOffset, module, seed);
     return Array.from(this.values);
   }
-  pattern(seed) {
-    this.x.dimmaPattern(this.me, this.steps.byteOffset, seed);
-    return Array.from(this.steps);
+  pattern(length, seed) {
+    this.x.dimmaPattern(this.me, this.steps.byteOffset, length, seed);
+    return Array.from(this.steps.subarray(0, length));
   }
 };

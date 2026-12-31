@@ -66,6 +66,8 @@ h1 {
 .steps button { position: relative; min-height: 46px; padding: 0; background: var(--well); border-radius: 5px; overflow: hidden; touch-action: none }
 .steps button:nth-child(4n+1) { box-shadow: inset 0 0 0 1px var(--track) }
 .steps button::before { content: ""; position: absolute; inset: auto 0 0; height: calc(var(--on) * 1%); background: var(--sea); opacity: calc(.55 + var(--on) * .0045) }
+.steps:not(.long) button:nth-child(n+17) { display: none }
+.steps.long button { min-height: 32px }
 .steps .now::before { background: var(--lamp) }
 .steps .now { background: var(--raised) }
 
@@ -175,6 +177,7 @@ form button { background: var(--sea) !important; color: var(--well); flex: 0 0 a
       <button class="step" id="patternBack" aria-label="Previous rhythm"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
       <button class="pick" id="pattern" aria-haspopup="dialog"></button>
       <button class="step" id="patternNext" aria-label="Next rhythm"><svg viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></svg></button>
+      <button class="step" id="length"></button>
       <button id="generate">Generate</button>
     </div>
   </div>

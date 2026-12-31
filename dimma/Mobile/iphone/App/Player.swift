@@ -67,8 +67,8 @@ final class Player {
     var rate: Double { AVAudioSession.sharedInstance().sampleRate }
 
     func set(values: [Float], steps: [Int32]) {
-        guard values.count == Int(dimmaNumValues), steps.count == Int(dimmaNumSteps) else { return }
-        dimmaSet(synth, values, steps)
+        guard values.count == Int(dimmaNumValues), steps.count == 16 || steps.count == Int(dimmaMaxSteps) else { return }
+        dimmaSet(synth, values, steps, Int32(steps.count))
     }
 
     func note(_ note: Int32, velocity: Int32) { dimmaNote(synth, note, velocity) }
@@ -100,9 +100,9 @@ actor Dice {
         return values
     }
 
-    func pattern(seed: UInt32) -> [Int32] {
-        var steps = [Int32](repeating: 0, count: Int(dimmaNumSteps))
-        dimmaPattern(synth, &steps, seed)
-        return steps
+    func pattern(length: Int32, seed: UInt32) -> [Int32] {
+        var steps = [Int32](repeating: 0, count: Int(dimmaMaxSteps))
+        dimmaPattern(synth, &steps, length, seed)
+        return Array(steps.prefix(length > 16 ? 32 : 16))
     }
 }

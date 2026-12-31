@@ -7,23 +7,27 @@ namespace dimma
 // Spreads a handful of hits as evenly as they will go, rotates them, then
 // roughs it up with accents and ghosts. Uneven counts are favoured because
 // they are the ones that roll against the beat.
-Steps Dice::pattern()
+Steps Dice::pattern (int length)
 {
-    constexpr int counts[] = { 3, 3, 4, 5, 5, 5, 6, 7, 7, 9 };
-    const int hits = counts[random.nextInt (juce::numElementsInArray (counts))];
-    const int rotation = random.nextInt (numSteps);
+    constexpr int counts[]     = { 3, 3, 4, 5, 5, 5, 6, 7, 7, 9 },
+                  longCounts[] = { 5, 7, 7, 9, 9, 11, 11, 11, 13, 15 }; // an even count would be the same 16 steps twice
+    const bool isLong = length > numSteps;
+    const int  hits = (isLong ? longCounts : counts)[random.nextInt (juce::numElementsInArray (counts))];
+    const int  rotation = random.nextInt (length);
 
-    Steps steps {};
+    Steps steps;
+    steps.length = length;
     for (int i = 0; i < hits; ++i)
-        steps[(size_t) ((i * numSteps / hits + rotation) % numSteps)] = random.nextFloat() < 0.3f ? stepAccent : stepNormal;
+        steps[(i * length / hits + rotation) % length] = random.nextFloat() < 0.3f ? stepAccent : stepNormal;
 
-    const int ghosts = random.nextInt (4);
+    const int ghosts = random.nextInt (isLong ? 7 : 4);
     for (int i = 0; i < ghosts; ++i)
-        if (auto& s = steps[(size_t) random.nextInt (numSteps)]; s == stepOff)
+        if (auto& s = steps[random.nextInt (length)]; s == stepOff)
             s = stepGhost;
 
-    if (std::find (steps.begin(), steps.end(), (int) stepAccent) == steps.end())
-        *std::find (steps.begin(), steps.end(), (int) stepNormal) = stepAccent;
+    auto& levels = steps.level;
+    if (std::find (levels.begin(), levels.end(), (int) stepAccent) == levels.end())
+        *std::find (levels.begin(), levels.end(), (int) stepNormal) = stepAccent;
 
     return steps;
 }

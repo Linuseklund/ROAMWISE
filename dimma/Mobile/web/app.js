@@ -25,7 +25,7 @@ const store = {
   set(key, value) { try { localStorage.setItem("dimma." + key, JSON.stringify(value)); return true; } catch { return false; } },
 };
 const fresh = (preset) => ({ values: [...preset.values], steps: [...(preset.steps ?? DATA.patterns[preset.values[0]]?.steps ?? DATA.patterns[0].steps)], name: preset.name, about: preset.about ?? "" });
-const sane = (s) => Array.isArray(s?.values) && s.values.length === 50 && s.values.every(Number.isFinite) && Array.isArray(s.steps) && s.steps.length === 16 && typeof s.name === "string";
+const sane = (s) => Array.isArray(s?.values) && s.values.length === 50 && s.values.every(Number.isFinite) && Array.isArray(s.steps) && [16, 32].includes(s.steps.length) && typeof s.name === "string";
 const clean = (s) => ({ ...s, values: DATA.params.map((p, i) => clamp(s.values[i], p.lo, p.hi)), steps: s.steps.map((x) => clamp(x | 0, 0, 3)), about: String(s.about ?? "") });
 
 let own = store.get("presets", []);
@@ -99,6 +99,10 @@ function draw() {
   $("preset").replaceChildren(make("b", "", now.name), make("i", "", changed() ? "edited" : now.about));
   const n = value("pattern");
   $("pattern").replaceChildren(make("b", "num", n + 1), make("b", "", PARAM.pattern.items[n]));
+  const long = steps().length > 16;
+  $("steps").classList.toggle("long", long);
+  $("length").textContent = steps().length;
+  $("length").setAttribute("aria-label", `${steps().length} steps, tap for ${long ? 16 : 32}`);
   steps().forEach((level, i) => {
     const b = $("steps").children[i];
     b.style.setProperty("--on", [0, 30, 62, 100][level]);
@@ -290,9 +294,16 @@ async function roll(module, button) {
 }
 $("everything").onclick = () => roll(-1, $("everything"));
 $("generate").onclick = async () => {
-  const made = await Sound.pattern();
+  const made = await Sound.pattern(steps().length);
   remember();
   now.steps = Array.from(made);
+  put("pattern", OWN);
+};
+
+// Twice as long is the same rhythm played twice, ready to be changed.
+$("length").onclick = () => {
+  remember();
+  now.steps = steps().length > 16 ? steps().slice(0, 16) : [...steps(), ...steps()];
   put("pattern", OWN);
 };
 
@@ -304,7 +315,7 @@ function paint(i) {
   now.steps[i] = brush;
   put("pattern", OWN);
 }
-for (let i = 0; i < 16; ++i) {
+for (let i = 0; i < 32; ++i) {
   const b = make("button");
   b.onclick = (e) => { if (e.detail === 0) { remember(); brush = (steps()[i] + 3) % 4; paint(i); brush = null; } }; // from a keyboard
   $("steps").append(b);

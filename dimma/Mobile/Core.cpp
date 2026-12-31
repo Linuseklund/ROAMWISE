@@ -14,7 +14,10 @@ constexpr int count ()
    #undef X
     return n;
 }
-static_assert (count() == dimmaNumValues && numSteps == dimmaNumSteps);
+static_assert (count() == dimmaNumValues && maxSteps == dimmaMaxSteps);
+
+// Whatever the screen says, a pattern is 16 or 32 steps.
+int validLength (int steps) { return steps > numSteps ? maxSteps : numSteps; }
 
 Values fromArray (const float* in)
 {
@@ -38,7 +41,8 @@ struct Dimma
     Engine engine;
     Dice dice;
     std::array<std::atomic<float>, dimmaNumValues> values {};
-    std::array<std::atomic<int>, dimmaNumSteps> steps {};
+    std::array<std::atomic<int>, dimmaMaxSteps> steps {};
+    std::atomic<int> length { numSteps };
     juce::AbstractFifo waiting { 256 };
     std::array<std::pair<int, int>, 256> notes;
     std::atomic<bool> panic { false }, isSet { false };
@@ -56,12 +60,14 @@ void dimmaPrepare (Dimma* d, double sampleRate, int maxFrames)
     d->engine.prepare (sampleRate, maxFrames);
 }
 
-void dimmaSet (Dimma* d, const float* values, const int32_t* steps)
+void dimmaSet (Dimma* d, const float* values, const int32_t* steps, int numGiven)
 {
     for (size_t i = 0; i < dimmaNumValues; ++i)
         d->values[i].store (values[i], std::memory_order_relaxed);
-    for (size_t i = 0; i < dimmaNumSteps; ++i)
-        d->steps[i].store (juce::jlimit (0, 3, (int) steps[i]), std::memory_order_relaxed);
+    const int length = validLength (numGiven);
+    for (int i = 0; i < length; ++i)
+        d->steps[(size_t) i].store (juce::jlimit (0, 3, (int) steps[i]), std::memory_order_relaxed);
+    d->length.store (length, std::memory_order_relaxed);
     d->isSet.store (true, std::memory_order_release);
 }
 
@@ -103,8 +109,9 @@ void dimmaRender (Dimma* d, float* left, float* right, int frames)
     for (size_t i = 0; i < now.size(); ++i)
         now[i] = d->values[i].load (std::memory_order_relaxed);
     Steps own;
-    for (size_t i = 0; i < own.size(); ++i)
-        own[i] = d->steps[i].load (std::memory_order_relaxed);
+    own.length = d->length.load (std::memory_order_relaxed);
+    for (int i = 0; i < own.length; ++i)
+        own[i] = d->steps[(size_t) i].load (std::memory_order_relaxed);
 
     const auto values = fromArray (now.data());
     Transport transport; // a phone has no host to follow, so the keys start the pattern
@@ -143,9 +150,9 @@ void dimmaRoll (Dimma* d, float* values, int module, uint32_t seed)
     toArray (module < 0 ? d->dice.roll (before, Dice::everything) : d->dice.roll (before, { (Module) module }), values);
 }
 
-void dimmaPattern (Dimma* d, int32_t* steps, uint32_t seed)
+void dimmaPattern (Dimma* d, int32_t* steps, int numWanted, uint32_t seed)
 {
     d->dice.random.setSeed (seed);
-    const auto made = d->dice.pattern();
-    std::copy (made.begin(), made.end(), steps);
+    const auto made = d->dice.pattern (validLength (numWanted));
+    std::copy_n (made.level.begin(), made.length, steps);
 }

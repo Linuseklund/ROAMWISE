@@ -93,21 +93,44 @@ public:
     void paintButton (juce::Graphics&, bool over, bool down) override;
 };
 
-// Two or more words side by side, one of them lit. A bool or a choice.
-class Selector final : public Adjustable
+// Two or more words side by side, one of them lit.
+class Switch : public Adjustable
 {
 public:
-    Selector (DimmaProcessor&, const juce::String& id, juce::StringArray options, const juce::String& hint);
+    Switch (const juce::String& name, juce::StringArray options, const juce::String& hint);
     juce::String valueText() const override { return options[selected]; }
     void adjust (int direction) override { choose (selected + direction); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
+protected:
+    void show (int index);
+    virtual void chosen (int index) = 0;
 private:
     void choose (int index);
-    DimmaProcessor& processor;
     juce::StringArray options;
     int selected = 0;
+};
+
+// A bool or a choice.
+class Selector final : public Switch
+{
+public:
+    Selector (DimmaProcessor&, const juce::String& id, juce::StringArray options, const juce::String& hint);
+private:
+    void chosen (int index) override;
+    DimmaProcessor& processor;
     juce::ParameterAttachment attachment;
+};
+
+// 16 or 32 steps. Belongs to the pattern, so it is not a parameter.
+class LengthSwitch final : public Switch
+{
+public:
+    explicit LengthSwitch (DimmaProcessor&);
+    void refresh();
+private:
+    void chosen (int index) override;
+    DimmaProcessor& processor;
 };
 
 //==============================================================================
@@ -288,6 +311,7 @@ private:
     ArrowButton previousPattern { "Previous pattern", false }, nextPattern { "Next pattern", true };
     TextButton randomPattern { "Random", "Picks one of the 64 patterns." },
                generate { "Generate", "Makes up a new pattern on the spot." };
+    LengthSwitch length;
     Selector trigger, open;
     Keys keys;
     HintLine hint;

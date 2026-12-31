@@ -452,16 +452,13 @@ void DiceButton::paintButton (Graphics& g, bool over, bool down)
         drawFocus (g, getLocalBounds());
 }
 
-Selector::Selector (DimmaProcessor& p, const String& id, juce::StringArray items, const String& hint)
-    : Adjustable (p.apvts.getParameter (id)->getName (64)), processor (p), options (std::move (items)),
-      attachment (*p.apvts.getParameter (id), [this] (float v) { selected = juce::roundToInt (v); repaint(); valueChanged(); })
+Switch::Switch (const String& name, juce::StringArray items, const String& hint) : Adjustable (name), options (std::move (items))
 {
     setTooltip (hint);
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
-    attachment.sendInitialUpdate();
 }
 
-void Selector::paint (Graphics& g)
+void Switch::paint (Graphics& g)
 {
     g.setColour (colour::well);
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
@@ -480,18 +477,52 @@ void Selector::paint (Graphics& g)
     }
 }
 
-void Selector::mouseDown (const MouseEvent& e)
+void Switch::mouseDown (const MouseEvent& e)
 {
     choose (e.x * options.size() / juce::jmax (1, getWidth()));
 }
 
-void Selector::choose (int index)
+void Switch::choose (int index)
 {
     index = juce::jlimit (0, options.size() - 1, index);
+    if (index != selected)
+        chosen (index);
+}
+
+void Switch::show (int index)
+{
     if (index == selected)
         return;
+    selected = index;
+    repaint();
+    valueChanged();
+}
+
+Selector::Selector (DimmaProcessor& p, const String& id, juce::StringArray items, const String& hint)
+    : Switch (p.apvts.getParameter (id)->getName (64), std::move (items), hint), processor (p),
+      attachment (*p.apvts.getParameter (id), [this] (float v) { show (juce::roundToInt (v)); })
+{
+    attachment.sendInitialUpdate();
+}
+
+void Selector::chosen (int index)
+{
     processor.rememberForUndo();
     attachment.setValueAsCompleteGesture ((float) index);
+}
+
+LengthSwitch::LengthSwitch (DimmaProcessor& p)
+    : Switch ("Pattern length", { "16 steps", "32 steps" }, "32 steps starts as the same 16 played twice, so nothing changes until you change a step."), processor (p)
+{
+    refresh();
+}
+
+void LengthSwitch::refresh() { show (processor.currentSteps().length > numSteps ? 1 : 0); }
+
+void LengthSwitch::chosen (int index)
+{
+    processor.setPatternLength (index > 0 ? maxSteps : numSteps);
+    refresh();
 }
 
 //==============================================================================
@@ -504,13 +535,13 @@ StepGrid::StepGrid (DimmaProcessor& p) : Adjustable ("Steps"), processor (p)
 String StepGrid::valueText() const
 {
     static const char* levels[] = { "off", "ghost", "normal", "accent" };
-    return "Step " + String (cursor + 1) + ", " + levels[(size_t) steps[(size_t) cursor]];
+    return "Step " + String (cursor + 1) + ", " + levels[(size_t) steps[cursor]];
 }
 
 void StepGrid::adjust (int direction)
 {
-    const int level = juce::jlimit ((int) stepOff, (int) stepAccent, steps[(size_t) cursor] + direction);
-    if (level == steps[(size_t) cursor])
+    const int level = juce::jlimit ((int) stepOff, (int) stepAccent, steps[cursor] + direction);
+    if (level == steps[cursor])
         return;
     processor.rememberForUndo();
     processor.setStep (cursor, level);
@@ -524,7 +555,7 @@ bool StepGrid::keyPressed (const juce::KeyPress& key)
     const int move = key == juce::KeyPress::rightKey ? 1 : key == juce::KeyPress::leftKey ? -1 : 0;
     if (move == 0)
         return Adjustable::keyPressed (key);
-    cursor = (cursor + move + numSteps) % numSteps;
+    cursor = (cursor + move + steps.length) % steps.length;
     repaint();
     valueChanged();
     return true;
@@ -534,23 +565,26 @@ juce::Rectangle<float> StepGrid::cell (int index) const
 {
     constexpr float gap = 5.0f, beatGap = 13.0f;
     const float w = ((float) getWidth() - 12.0f * gap - 3.0f * beatGap) / 16.0f;
-    return { (float) index * (w + gap) + (float) (index / 4) * (beatGap - gap), 0.0f, w, (float) getHeight() - 20.0f };
+    const float row = (float) (getHeight() * numSteps / steps.length); // 32 steps are two rows of 16
+    const int column = index % numSteps;
+    return { (float) column * (w + gap) + (float) (column / 4) * (beatGap - gap), row * (float) (index / numSteps), w, row - 20.0f };
 }
 
 int StepGrid::indexAt (juce::Point<float> p) const
 {
-    for (int i = 0; i < numSteps; ++i)
+    const int first = steps.length > numSteps && p.y >= cell (numSteps).getY() ? numSteps : 0;
+    for (int i = first; i < first + numSteps; ++i)
         if (p.x < cell (i).getRight() + 2.5f)
             return i;
-    return numSteps - 1;
+    return first + numSteps - 1;
 }
 
 void StepGrid::paint (Graphics& g)
 {
-    for (int i = 0; i < numSteps; ++i)
+    for (int i = 0; i < steps.length; ++i)
     {
         const auto r = cell (i);
-        const int  level = steps[(size_t) i];
+        const int  level = steps[i];
         const bool now = i == playing;
 
         g.setColour (now && level == stepOff ? colour::track : colour::well);
@@ -576,7 +610,7 @@ void StepGrid::paint (Graphics& g)
 void StepGrid::mouseDown (const MouseEvent& e)
 {
     const int i = indexAt (e.position);
-    const int level = steps[(size_t) i];
+    const int level = steps[i];
     paintLevel = e.mods.isPopupMenu() || level == stepGhost ? stepOff : level == stepOff ? stepAccent : level - 1;
     lastPainted = i;
     processor.rememberForUndo();
@@ -602,6 +636,7 @@ void StepGrid::refresh()
     if (newSteps != steps || step != playing)
     {
         steps = newSteps;
+        cursor %= steps.length;
         playing = step;
         repaint();
     }
@@ -1054,7 +1089,7 @@ void DimmaEditor::Content::paint (Graphics& g)
 }
 
 DimmaEditor::DimmaEditor (DimmaProcessor& p)
-    : AudioProcessorEditor (p), processor (p), fog (p), preset (p), pattern (p), steps (p),
+    : AudioProcessorEditor (p), processor (p), fog (p), preset (p), pattern (p), steps (p), length (p),
       trigger (p, "trigger", { "Pattern", "MIDI" }, "Pattern plays the steps while you hold a key. MIDI strikes the chord once for each key you press."),
       open (p, "open", { "Close", "Open" }, "Open spreads the chord over more octaves."), keys (p)
 {
@@ -1077,7 +1112,7 @@ DimmaEditor::DimmaEditor (DimmaProcessor& p)
     addSection ("Reverb", 2, Module::reverb, { { "rvSize", "Size" }, { "rvDecay", "Decay" }, { "rvDamp", "Damping" }, { "rvMix", "Mix" } });
     addSection ("Output", 2, std::nullopt, { { "lowCut", "Low cut" }, { "width", "Width" }, { "dust", "Dust" }, { "volume", "Volume" } });
 
-    for (auto* c : std::initializer_list<juce::Component*> { &pattern, &steps, &previousPattern, &nextPattern, &randomPattern, &generate, &trigger, &open, &keys, &hint })
+    for (auto* c : std::initializer_list<juce::Component*> { &pattern, &steps, &previousPattern, &nextPattern, &randomPattern, &generate, &trigger, &length, &open, &keys, &hint })
         content.addAndMakeVisible (c);
 
     previousPreset.onClick = [this] { processor.stepPreset (-1); };
@@ -1178,6 +1213,7 @@ void DimmaEditor::layOut()
     generate.setBounds (margin + 168, 222, 80, 30);
     steps.setBounds (margin + 266, 130, 520, 128);
     trigger.setBounds (margin + 90, 99, 158, 25);
+    length.setBounds (margin + 266 + 520 - 158, 99, 158, 25);
     for (size_t i = 0; i < rhythm.knobs.size(); ++i)
         rhythm.knobs[i]->setBounds (margin + 800 + (int) i * 70, 144, 70, 96);
 

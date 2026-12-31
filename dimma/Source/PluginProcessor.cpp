@@ -166,16 +166,18 @@ int DimmaProcessor::patternIndex() const { return juce::roundToInt (raw.pattern-
 
 Steps DimmaProcessor::userStepsNow() const
 {
-    Steps s {};
-    for (size_t i = 0; i < numSteps; ++i)
-        s[i] = userSteps[i].load (std::memory_order_relaxed);
+    Steps s;
+    s.length = userLength;
+    for (int i = 0; i < s.length; ++i)
+        s[i] = userSteps[(size_t) i].load (std::memory_order_relaxed);
     return s;
 }
 
 void DimmaProcessor::setUserSteps (const Steps& s)
 {
-    for (size_t i = 0; i < numSteps; ++i)
-        userSteps[i] = juce::jlimit (0, 3, s[i]);
+    for (int i = 0; i < maxSteps; ++i)
+        userSteps[(size_t) i] = juce::jlimit (0, 3, s[i]);
+    userLength = s.length;
 }
 
 Steps DimmaProcessor::currentSteps() const
@@ -187,10 +189,22 @@ Steps DimmaProcessor::currentSteps() const
 void DimmaProcessor::setStep (int index, int level)
 {
     auto steps = currentSteps();
-    steps[(size_t) index] = level;
+    if (index < steps.length)
+        steps[index] = level;
     setUserSteps (steps);
     setPattern (userPattern);
     tellHost(); // the steps are not parameters, so the host would not notice otherwise
+}
+
+void DimmaProcessor::setPatternLength (int length)
+{
+    const auto steps = currentSteps();
+    if (steps.length == length)
+        return;
+    rememberForUndo();
+    setUserSteps (steps.withLength (length));
+    setPattern (userPattern);
+    tellHost();
 }
 
 void DimmaProcessor::setPattern (int index, bool asGesture)
@@ -201,7 +215,7 @@ void DimmaProcessor::setPattern (int index, bool asGesture)
 void DimmaProcessor::generatePattern()
 {
     rememberForUndo();
-    setUserSteps (dice.pattern());
+    setUserSteps (dice.pattern (currentSteps().length));
     setPattern (userPattern);
     tellHost();
 }
@@ -330,8 +344,9 @@ juce::ValueTree DimmaProcessor::saveState()
 {
     auto state = apvts.copyState();
     juce::String steps;
-    for (auto s : userStepsNow())
-        steps << s;
+    const auto own = userStepsNow();
+    for (int i = 0; i < own.length; ++i)
+        steps << own[i];
     state.setProperty (stepsProperty, steps, nullptr);
     state.setProperty (programProperty, currentProgram.load(), nullptr);
     state.setProperty (nameProperty, presetName(), nullptr);
@@ -342,11 +357,12 @@ juce::ValueTree DimmaProcessor::saveState()
 
 std::optional<Steps> DimmaProcessor::stepsFromText (const juce::String& text)
 {
-    if (text.length() != numSteps || ! text.containsOnly ("0123"))
+    if ((text.length() != numSteps && text.length() != maxSteps) || ! text.containsOnly ("0123"))
         return {};
-    Steps s {};
-    for (int i = 0; i < numSteps; ++i)
-        s[(size_t) i] = text.substring (i, i + 1).getIntValue();
+    Steps s;
+    s.length = text.length();
+    for (int i = 0; i < s.length; ++i)
+        s[i] = text.substring (i, i + 1).getIntValue();
     return s;
 }
 
