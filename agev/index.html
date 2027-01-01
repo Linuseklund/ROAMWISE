@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Agev</title>
+<meta name="claude:search" content="Agev är en röstapp som spelar upp det man säger baklänges. Man trycker på en rund knapp och pratar, och när man tystnar vänds ljudvågen och spelas upp bakifrån. Det går också att höra inspelningen rättvänt, ändra farten, upprepa, spara ljudet som mp3 och öppna en egen ljudfil. Stor ljudvåg i rött och rosa där färgerna byter plats när ljudet vänds. Kallas också reverse speech eller röstvändare.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffd0df">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;700&display=swap">
+<style>
+/* Två färger som byter plats när ljudet vänds. Texten är densamma i båda lägena. */
+:root{color-scheme:light;--rosa:#ffd0df;--rod:#e8371a;--ink:#21030e;--vand:.5s cubic-bezier(.6,0,.2,1)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{--bg:var(--rosa);--wave:var(--rod);margin:0;background:var(--bg);color:var(--ink);font:500 17px/1.4 "Familjen Grotesk","Avenir Next","Segoe UI",sans-serif;overflow-x:clip;transition:background-color var(--vand)}
+body[data-dir=bak]{--bg:var(--rod);--wave:var(--rosa)}
+main{min-height:100%;display:grid;grid-template-rows:auto minmax(190px,1fr) auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px max(4vw,16px) 0}
+h1{margin:0;font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.03em;transition:transform var(--vand)}
+body[data-dir=bak] h1{transform:scaleX(-1)}
+body[data-lage=tom] h1{opacity:0}
+button,.fil,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:disabled{cursor:default;opacity:.38}
+:focus-visible,.fil:focus-within{outline:3px solid var(--ink);outline-offset:4px;border-radius:8px}
+
+#scen{position:relative;overflow:hidden;margin-block:12px;container-type:size}
+#vag{position:absolute;inset:0;width:100%;height:100%;color:var(--wave);transition:transform var(--vand),color var(--vand);cursor:pointer}
+body[data-dir=bak] #vag{transform:scaleX(-1)}
+#namn{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;align-content:center;color:var(--rod);font-weight:700;font-size:min(23cqw,88cqh);line-height:1;letter-spacing:-.05em;user-select:none;pointer-events:none}
+#namn span{text-align:right;padding-right:.05em;translate:0 -.06em}
+#namn span+span{transform:scaleX(-1)}
+@container (max-aspect-ratio:3/2){#namn{grid-template-columns:1fr;font-size:min(45cqw,52cqh);line-height:.86}#namn span{text-align:center;padding:0}}
+
+#panel{padding:0 max(4vw,16px) 22px;display:grid;gap:18px;justify-items:center}
+#lage{margin:0;min-height:2.8em;max-width:34em;text-align:center;text-wrap:balance;display:grid;align-items:center}
+#spelare{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:clamp(8px,4vw,40px);width:100%;max-width:520px}
+#spelare>button:not(#prata){display:grid;justify-items:center;gap:6px;min-height:72px;align-content:center;font-weight:700}
+#spelare svg{width:38px;height:38px;fill:currentColor}
+#spelare .stopp,#spelare [aria-pressed=true] .spela{display:none}
+#spelare [aria-pressed=true] .stopp{display:block}
+#prata{--niva:0;width:124px;height:124px;border-radius:50%;background:var(--ink);color:var(--rosa);font-size:21px;font-weight:700;line-height:1.1;box-shadow:0 0 0 calc(var(--niva)*26px) color-mix(in srgb,var(--rod) 35%,transparent);transition:background-color .2s}
+#prata:focus-visible{border-radius:50%}
+body[data-lage=lyssnar] #prata{background:var(--rod);color:var(--ink)}
+
+#tagningar{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;list-style:none;margin:0;padding:0}
+#tagningar button{display:block;width:84px;height:44px;border-radius:8px;padding:4px 8px;border:2px solid transparent}
+#tagningar [aria-current=true]{border-color:var(--ink)}
+#tagningar svg{display:block;width:100%;height:100%;stroke:var(--ink);stroke-width:3;stroke-linecap:round}
+
+#val{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 28px;font-size:16px}
+#val label,#val button{display:inline-flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+#val output{min-width:2.6em;font-variant-numeric:tabular-nums}
+input[type=range]{appearance:none;-webkit-appearance:none;width:130px;height:44px;margin:0;background:linear-gradient(var(--ink),var(--ink)) center/100% 3px no-repeat;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--ink)}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;background:var(--ink)}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;flex:none;width:42px;height:26px;margin:0;border:2.5px solid var(--ink);border-radius:13px;background:radial-gradient(circle,var(--ink) 7px,transparent 7.6px) -8px 50%/100% 100% no-repeat;transition:background-position .15s;cursor:pointer}
+input[type=checkbox]:checked{background-color:var(--ink);background-image:radial-gradient(circle,var(--bg) 7px,transparent 7.6px);background-position-x:8px}
+.fil,#spara{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.fil input{position:absolute;opacity:0;width:1px;height:1px}
+#not{margin:0;text-wrap:balance;font-size:14px;text-align:center}
+@media(max-width:600px){#panel{gap:14px;padding-bottom:16px}#val{gap:0 20px}input[type=range]{width:110px}}
+@media(max-width:385px){#val{gap:0 14px;font-size:15px}#val label,#val button{gap:8px}input[type=range]{width:90px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body data-dir="fram" data-lage="tom">
+<main>
+  <header>
+    <h1>Agev</h1>
+    <claude-share></claude-share>
+  </header>
+
+  <div id="scen">
+    <div id="namn" aria-hidden="true"><span>Agev</span><span>Agev</span></div>
+    <canvas id="vag" hidden></canvas>
+  </div>
+
+  <div id="panel">
+    <p id="lage" role="status">Tryck på Prata och säg något. När du tystnar hör du det baklänges.</p>
+
+    <div id="spelare">
+      <button id="bak" type="button" aria-pressed="false" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="spela" d="M19 3.5v17L4 12z"/><path class="stopp" d="M5 5h14v14H5z"/></svg>Baklänges
+      </button>
+      <button id="prata" type="button">Prata</button>
+      <button id="fram" type="button" aria-pressed="false" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="spela" d="M5 3.5v17L20 12z"/><path class="stopp" d="M5 5h14v14H5z"/></svg>Rättvänt
+      </button>
+    </div>
+
+    <ul id="tagningar" aria-label="Dina inspelningar" hidden></ul>
+
+    <div id="val">
+      <label for="fart">Fart <input id="fart" type="range" min="0.5" max="1.5" step="0.05" value="1"><output id="fartText" for="fart">1×</output></label>
+      <label for="upprepa"><input id="upprepa" type="checkbox">Upprepa</label>
+      <label for="auto"><input id="auto" type="checkbox" checked>Stanna när jag tystnar</label>
+      <label class="fil" for="fil"><input id="fil" type="file" accept="audio/*">Öppna en ljudfil</label>
+      <button id="spara" type="button" hidden>Spara som mp3</button>
+    </div>
+    <p id="not">Ljudet stannar i din enhet och försvinner när du stänger sidan.</p>
+  </div>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const body = document.body, vag = $('vag'), pen = vag.getContext('2d');
+const MAX_SEK = 60;          // längsta inspelning
+const TYST_MS = 1300;        // så lång tystnad betyder att man är klar
+const MAX_TAGNINGAR = 6;
+const TIPS = 'Härma det du hörde och spela in igen. Blir det rätt när det vänds?';
+
+let ctx = null;              // AudioContext, skapas vid första trycket
+let insp = null;             // pågående inspelning
+let spel = null;             // pågående uppspelning
+let tagning = null;          // den valda inspelningen
+let tagningar = [];
+let jobb = 0;                // gör att gamla svar inte skriver över nya
+
+/* ---------- Små hjälpare ---------- */
+const sag = text => { $('lage').textContent = text; };
+const setLage = l => { body.dataset.lage = l; };
+const fart = () => +$('fart').value;
+const ljudlage = typ => { try { if (navigator.audioSession) navigator.audioSession.type = typ; } catch {} };
+
+async function vackLjud() {
+  ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state !== 'running') await ctx.resume();
+}
+
+/* ---------- Ljudet ---------- */
+// Slår ihop till mono, skär bort tystnad i båda ändar och höjer volymen.
+// Utan skärningen skulle tystnaden i slutet hamna först när ljudet vänds.
+function forbered(ljud) {
+  const hz = ljud.sampleRate, n = ljud.length, mono = new Float32Array(n);
+  for (let k = 0; k < ljud.numberOfChannels; k++) {
+    const d = ljud.getChannelData(k);
+    for (let i = 0; i < n; i++) mono[i] += d[i] / ljud.numberOfChannels;
+  }
+  const ruta = Math.max(1, Math.round(hz / 100)), niva = [];
+  for (let i = 0; i < n; i += ruta) {
+    let s = 0, j = i;
+    for (; j < Math.min(n, i + ruta); j++) s += mono[j] * mono[j];
+    niva.push(Math.sqrt(s / (j - i)));
+  }
+  const hogst = niva.reduce((a, b) => Math.max(a, b), 0);
+  if (hogst < .003) return null;
+  const grans = Math.max(.002, hogst * .05);
+  const forst = niva.findIndex(x => x > grans), sist = niva.findLastIndex(x => x > grans);
+  const fran = Math.max(0, (forst - 6) * ruta), till = Math.min(n, (sist + 11) * ruta);
+  const ut = mono.slice(fran, till);
+
+  let topp = 0;
+  for (const x of ut) topp = Math.max(topp, Math.abs(x));
+  const lyft = Math.min(12, .9 / topp), ton = Math.min(ut.length >> 1, Math.round(hz * .008));
+  for (let i = 0; i < ut.length; i++) {
+    const kant = Math.min(1, i / ton, (ut.length - 1 - i) / ton);
+    ut[i] *= lyft * kant;
+  }
+  return { data: ut, hz };
+}
+
+function buffert(data, hz) {
+  const b = ctx.createBuffer(1, data.length, hz);
+  b.getChannelData(0).set(data);
+  return b;
+}
+
+function toppar(data, antal) {
+  const ut = new Float32Array(antal), steg = data.length / antal;
+  let hogst = 0;
+  for (let i = 0; i < antal; i++) {
+    const slut = Math.max(Math.floor(i * steg) + 1, Math.floor((i + 1) * steg));
+    for (let j = Math.floor(i * steg); j < slut && j < data.length; j++) ut[i] = Math.max(ut[i], Math.abs(data[j]));
+    hogst = Math.max(hogst, ut[i]);
+  }
+  return hogst ? ut.map(x => x / hogst) : ut;
+}
+
+async function taEmot(bytes, minJobb) {
+  const ljud = await ctx.decodeAudioData(bytes);
+  if (minJobb !== jobb) return;
+  const klart = forbered(ljud);
+  if (!klart) { avbrutet('Det var tyst. Prata lite närmare mikrofonen och försök igen.'); return; }
+  const { data, hz } = klart;
+  tagning = { fram: buffert(data, hz), bak: buffert(data.slice().reverse(), hz), staplar: new Map() };
+  tagningar = [...tagningar, tagning].slice(-MAX_TAGNINGAR);
+  visaTagning();
+  setTimeout(() => { if (minJobb === jobb) spela('bak'); }, 260);
+}
+
+function visaTagning() {
+  setLage('klar');
+  $('namn').hidden = true; vag.hidden = false;
+  $('prata').textContent = 'Prata igen';
+  $('bak').disabled = $('fram').disabled = false;
+  $('spara').hidden = !kanSpara;
+  ritaLista(); rita();
+}
+
+function avbrutet(text) {
+  if (tagning) visaTagning();
+  else { setLage('tom'); $('namn').hidden = false; vag.hidden = true; $('prata').textContent = 'Prata'; }
+  sag(text);
+}
+
+/* ---------- Spela in ---------- */
+async function borja() {
+  const minJobb = ++jobb;
+  stoppa();
+  setLage('vantar');
+  body.dataset.dir = 'fram';
+  sag('Startar mikrofonen …');
+  let strom;
+  try {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new DOMException('', 'NotSupportedError');
+    ljudlage('play-and-record');
+    await vackLjud();
+    strom = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+  } catch (fel) {
+    if (minJobb === jobb) avbrutet(mikFel(fel));
+    return;
+  }
+  if (minJobb !== jobb) { strom.getTracks().forEach(t => t.stop()); return; }
+
+  const matare = ctx.createAnalyser(); matare.fftSize = 2048;
+  const kalla = ctx.createMediaStreamSource(strom); kalla.connect(matare);
+  const rec = new MediaRecorder(strom), bitar = [];
+  const denna = insp = { rec, strom, kalla, nivaer: [], start: performance.now(), hort: 0, senast: 0, golv: Infinity };
+  rec.ondataavailable = e => { if (e.data.size) bitar.push(e.data); };
+  rec.onstop = async () => {
+    stangMik(denna);
+    try { await taEmot(await new Blob(bitar, { type: rec.mimeType }).arrayBuffer(), minJobb); }
+    catch { if (minJobb === jobb) avbrutet('Inspelningen gick inte att läsa. Försök igen.'); }
+  };
+  rec.start();
+
+  setLage('lyssnar');
+  $('namn').hidden = true; vag.hidden = false;
+  $('prata').textContent = 'Klar';
+  sag('Jag lyssnar …');
+  const prov = new Float32Array(matare.fftSize);
+  denna.klocka = setInterval(() => lyssna(denna, matare, prov), 40);
+}
+
+// Mäter ljudnivån 25 gånger i sekunden och märker när man har pratat klart.
+function lyssna(i, matare, prov) {
+  matare.getFloatTimeDomainData(prov);
+  let s = 0;
+  for (const x of prov) s += x * x;
+  const niva = Math.sqrt(s / prov.length), nu = performance.now(), tid = nu - i.start;
+  i.nivaer.push(niva);
+  $('prata').style.setProperty('--niva', Math.min(1, niva * 6).toFixed(2));
+  rita();
+
+  if (tid > 200 && niva > .0005) i.golv = Math.min(i.golv, niva);
+  const grans = Math.min(.05, Math.max(.01, i.golv * 3));
+  if (niva > grans) { i.hort++; i.senast = nu; }
+  const pratat = i.hort >= 4;
+  if (tid > MAX_SEK * 1000) klar();
+  else if ($('auto').checked && pratat && nu - i.senast > TYST_MS) klar();
+  else if ($('auto').checked && !pratat && tid > 8000) { jobb++; klar(); avbrutet('Jag hörde inget. Tryck på Prata och försök igen.'); }
+}
+
+function klar() {
+  const i = insp;
+  if (!i) return;
+  insp = null;
+  clearInterval(i.klocka);
+  setLage('vantar');
+  sag('Vänder på ljudet …');
+  if (i.rec.state !== 'inactive') i.rec.stop(); else stangMik(i);
+}
+
+function stangMik(i) {
+  i.kalla.disconnect();
+  i.strom.getTracks().forEach(t => t.stop());
+  $('prata').style.setProperty('--niva', 0);
+  ljudlage('playback');
+}
+
+function mikFel(fel) {
+  if (fel.name === 'NotAllowedError' || fel.name === 'SecurityError')
+    return window.claude
+      ? 'Mikrofonen är inte tillåten än. Godkänn den och tryck på Prata igen. I Claudes mobilapp går den inte att använda, så öppna sidan i webbläsaren där.'
+      : 'Mikrofonen är inte tillåten. Slå på den för sidan i webbläsarens inställningar och försök igen.';
+  if (fel.name === 'NotFoundError') return 'Jag hittar ingen mikrofon. Koppla in en, eller öppna en ljudfil.';
+  if (fel.name === 'NotReadableError') return 'Mikrofonen används av ett annat program. Stäng det och försök igen.';
+  return 'Webbläsaren kan inte spela in här. Du kan öppna en ljudfil i stället.';
+}
+
+/* ---------- Spela upp ---------- */
+async function spela(dir, andel = 0) {
+  if (!tagning) return;
+  stoppa();
+  const minTagning = tagning, minJobb = jobb;
+  body.dataset.dir = dir;
+  await vackLjud();
+  if (minTagning !== tagning || minJobb !== jobb || spel) return;
+  const src = ctx.createBufferSource(), buf = tagning[dir];
+  src.buffer = buf;
+  src.playbackRate.value = fart();
+  src.loop = $('upprepa').checked;
+  src.connect(ctx.destination);
+  const denna = spel = { src, dir, langd: buf.duration, pos: andel * buf.duration, tid: ctx.currentTime, fart: fart() };
+  src.onended = () => { if (spel === denna) { stoppa(); rita(); sag(dir === 'bak' ? TIPS : 'Lyssna baklänges igen, eller säg något nytt.'); } };
+  src.start(0, denna.pos);
+  $(dir).setAttribute('aria-pressed', 'true');
+  sag(dir === 'bak' ? 'Så här låter det baklänges.' : 'Så här låter det rättvänt.');
+  requestAnimationFrame(tick);
+}
+
+function stoppa() {
+  if (!spel) return;
+  const { src, dir } = spel;
+  spel = null;
+  src.onended = null;
+  try { src.stop(); } catch {}
+  $(dir).setAttribute('aria-pressed', 'false');
+}
+
+// Räknar fram var i ljudet vi är, även om farten ändras under tiden.
+function folj() {
+  const nu = ctx.currentTime;
+  spel.pos += (nu - spel.tid) * spel.fart;
+  spel.tid = nu;
+  spel.pos = spel.src.loop ? spel.pos % spel.langd : Math.min(spel.pos, spel.langd);
+}
+function tick() {
+  if (!spel) return;
+  folj(); rita();
+  requestAnimationFrame(tick);
+}
+
+/* ---------- Rita ---------- */
+// Vågen ritas alltid rättvänd. I baklängesläget spegelvänder CSS hela bilden.
+function rita() {
+  const w = vag.clientWidth, h = vag.clientHeight, skala = devicePixelRatio || 1;
+  if (!w || !h) return;
+  const pw = Math.round(w * skala), ph = Math.round(h * skala);
+  if (vag.width !== pw || vag.height !== ph) { vag.width = pw; vag.height = ph; }
+  pen.setTransform(skala, 0, 0, skala, 0, 0);
+  pen.clearRect(0, 0, w, h);
+  const steg = w < 600 ? 7 : 11, bred = steg - 3, antal = Math.ceil(w / steg);
+  const farg = getComputedStyle(vag).color, ink = getComputedStyle(body).color;
+  const stapel = (i, x, f) => {
+    const hojd = Math.max(bred, x * h * .96);
+    pen.fillStyle = f;
+    pen.beginPath();
+    if (pen.roundRect) pen.roundRect(i * steg + 1.5, (h - hojd) / 2, bred, hojd, bred / 2);
+    else pen.rect(i * steg + 1.5, (h - hojd) / 2, bred, hojd);
+    pen.fill();
+  };
+  if (insp) {
+    const n = insp.nivaer, fran = n.length - antal;
+    for (let i = 0; i < antal; i++) stapel(i, Math.min(1, Math.sqrt((n[fran + i] || 0) * 3)), farg);
+    return;
+  }
+  if (!tagning) return;
+  if (!tagning.staplar.has(antal)) tagning.staplar.set(antal, toppar(tagning.fram.getChannelData(0), antal));
+  const staplar = tagning.staplar.get(antal), del = spel ? spel.pos / spel.langd : 0;
+  for (let i = 0; i < antal; i++) {
+    const plats = body.dataset.dir === 'bak' ? 1 - (i + .5) / antal : (i + .5) / antal;
+    stapel(i, staplar[i], spel && plats <= del ? ink : farg);
+  }
+}
+
+function ritaLista() {
+  const ul = $('tagningar');
+  ul.hidden = tagningar.length < 2;
+  ul.replaceChildren(...tagningar.map((t, nr) => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    const streck = [...toppar(t.fram.getChannelData(0), 12)].map((x, i) => `<path d="M${i * 5 + 2} ${15 - x * 12}V${15.1 + x * 12}"/>`).join('');
+    b.type = 'button';
+    b.setAttribute('aria-label', `Inspelning ${nr + 1}, ${Math.max(1, Math.round(t.fram.duration))} sekunder`);
+    b.setAttribute('aria-current', t === tagning);
+    b.innerHTML = `<svg viewBox="0 0 59 30" preserveAspectRatio="none" aria-hidden="true">${streck}</svg>`;
+    b.onclick = () => { if (insp || body.dataset.lage === 'vantar') return; stoppa(); tagning = t; visaTagning(); spela('bak'); ul.children[nr].firstChild.focus(); };
+    li.append(b);
+    return li;
+  }));
+}
+
+/* ---------- Spara ---------- */
+// På claude.ai sparas filer genom sidans värd, annars med en vanlig länk.
+let kanSpara = !window.claude, nedladdning = null;
+window.claude?.use?.('downloads').then(d => { nedladdning = d; kanSpara = !!d; if (tagning) $('spara').hidden = !kanSpara; }, () => {});
+
+let kodare = null;           // mp3-kodaren hämtas först när någon sparar
+const hamtaKodare = () => kodare ??= new Promise((ja, nej) => {
+  const s = document.createElement('script');
+  s.src = 'lame.min.js';
+  s.onload = () => ja(window.lamejs);
+  s.onerror = () => { kodare = null; s.remove(); nej(new Error('lame.min.js')); };
+  document.head.append(s);
+});
+
+// Sparar det baklänges ljudet i den fart som är inställd.
+async function mp3(buf) {
+  const lame = await hamtaKodare(), hz = 44100;
+  const av = new OfflineAudioContext(1, Math.ceil(buf.duration / fart() * hz), hz), src = av.createBufferSource();
+  src.buffer = buf; src.playbackRate.value = fart(); src.connect(av.destination); src.start();
+  const d = Int16Array.from((await av.startRendering()).getChannelData(0), x => Math.max(-1, Math.min(1, x)) * 32767);
+  const enc = new lame.Mp3Encoder(1, hz, 128), ut = [];
+  for (let i = 0; i < d.length; i += 1152) ut.push(enc.encodeBuffer(d.subarray(i, i + 1152)));
+  ut.push(enc.flush());
+  return new Blob(ut, { type: 'audio/mpeg' });
+}
+
+async function spara() {
+  const knapp = $('spara'), filename = 'agev.mp3';
+  knapp.disabled = true;
+  try {
+    const data = await mp3(tagning.bak);
+    if (nedladdning) await nedladdning.save({ filename, data });
+    else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(data); a.download = filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    }
+  } catch (fel) { if (fel?.code !== 'declined') sag('Filen gick inte att spara. Försök igen.'); }
+  knapp.disabled = false;
+}
+
+/* ---------- Knapparna ---------- */
+$('prata').onclick = () => { if (insp) klar(); else if (body.dataset.lage !== 'vantar') borja(); };
+for (const dir of ['bak', 'fram']) $(dir).onclick = () => {
+  if (insp || body.dataset.lage === 'vantar') return;
+  if (spel?.dir === dir) { stoppa(); rita(); } else spela(dir);
+};
+vag.onclick = e => {
+  if (insp || !tagning || body.dataset.lage !== 'klar') return;
+  const r = vag.getBoundingClientRect();
+  spela(body.dataset.dir, Math.min(.99, Math.max(0, (e.clientX - r.left) / r.width)));
+};
+$('spara').onclick = spara;
+
+$('fil').onchange = async e => {
+  const fil = e.target.files[0];
+  e.target.value = '';
+  if (!fil || insp || body.dataset.lage === 'vantar') return;
+  const minJobb = ++jobb;
+  stoppa(); setLage('vantar'); body.dataset.dir = 'fram'; sag('Vänder på ljudet …');
+  try { ljudlage('playback'); await vackLjud(); await taEmot(await fil.arrayBuffer(), minJobb); }
+  catch { if (minJobb === jobb) avbrutet('Filen gick inte att läsa. Prova en mp3-, m4a- eller wav-fil.'); }
+};
+
+document.addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.repeat || e.target.closest('button,input,label,a')) return;
+  e.preventDefault(); $('prata').click();
+});
+
+/* ---------- Inställningar som minns sig själva ---------- */
+const visaFart = () => { $('fartText').textContent = fart().toLocaleString('sv') + '×'; };
+const minns = () => { try { localStorage.setItem('agev', JSON.stringify({ fart: fart(), upprepa: $('upprepa').checked, auto: $('auto').checked })); } catch {} };
+try {
+  const m = JSON.parse(localStorage.getItem('agev') || '{}');
+  if (m.fart) $('fart').value = m.fart;
+  if ('upprepa' in m) $('upprepa').checked = m.upprepa;
+  if ('auto' in m) $('auto').checked = m.auto;
+} catch {}
+visaFart();
+$('fart').oninput = () => {
+  visaFart(); minns();
+  if (spel) { folj(); spel.fart = fart(); spel.src.playbackRate.value = fart(); }
+};
+$('upprepa').onchange = () => { minns(); if (spel) { folj(); spel.src.loop = $('upprepa').checked; } };
+$('auto').onchange = minns;
+
+const passa = new ResizeObserver(rita);
+passa.observe($('scen'));
+vag.addEventListener('transitionrun', () => { const t0 = performance.now(); const om = () => { rita(); if (performance.now() - t0 < 600) requestAnimationFrame(om); }; om(); });
+}
+</script>
+</body>
+</html>
