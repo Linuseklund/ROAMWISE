@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-enum { dimmaNumValues = 50, dimmaMaxSteps = 32 };
+enum { dimmaNumValues = 51, dimmaMaxSteps = 32 };
 
 typedef struct Dimma Dimma;
 

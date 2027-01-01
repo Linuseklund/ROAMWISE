@@ -12,6 +12,7 @@ EngineParams toEngine (const Values& v, const Steps& own)
     p.steps       = pattern < userPattern ? factorySteps (pattern) : own;
     p.stepBeats   = stepRates[index (v.rate, stepRates.size())].beats;
     p.swing       = v.swing;
+    p.human       = v.human;
     p.gate        = v.gate;
     p.accent      = v.accent;
     p.probability = v.prob;

@@ -27,6 +27,7 @@ String hintFor (const String& id)
         { "rate", "Length of one step. T is triplet, D is dotted." },
         { "swing", "Delays every second step. At 100% it lands halfway to the next one." },
         { "gate", "How much of the time to the next step the chord may ring." },
+        { "human", "Plays like a hand: steps come a little late, by up to 30 ms, and not all equally hard. The same way each time." },
         { "accent", "How much louder and brighter the tallest steps are." },
         { "prob", "How likely each step is to play. Below 100% the pattern varies, the same way each time the song plays." },
         { "chord", "The chord built on the lowest key you hold. Thru plays exactly the keys you hold instead." },
@@ -1112,7 +1113,7 @@ DimmaEditor::DimmaEditor (DimmaProcessor& p)
     for (auto* c : std::initializer_list<juce::Component*> { &fog, &meter, &preset, &previousPreset, &nextPreset, &save, &undo, &redo, &panic, &randomiseAll })
         content.addAndMakeVisible (c);
 
-    addSection ("Rhythm", 5, std::nullopt, { { "rate", "Rate" }, { "swing", "Swing" }, { "gate", "Gate" }, { "accent", "Accent" }, { "prob", "Chance" } });
+    addSection ("Rhythm", 6, std::nullopt, { { "rate", "Rate" }, { "swing", "Swing" }, { "human", "Humanize" }, { "gate", "Gate" }, { "accent", "Accent" }, { "prob", "Chance" } });
     addSection ("Chord", 5, Module::chord, { { "chord", "Type" }, { "inversion", "Inversion" }, { "octave", "Octave" }, { "attack", "Attack" }, { "decay", "Decay" } });
     addSection ("Oscillators", 8, Module::oscillators, { { "waveA", "A wave" }, { "waveB", "B wave" }, { "tuneB", "B tune" }, { "mixAB", "A/B mix" },
                                                           { "fm", "FM B to A" }, { "pw", "Pulse width" }, { "detune", "Detune" }, { "sub", "Sub" } });
@@ -1228,11 +1229,11 @@ void DimmaEditor::layOut()
     nextPattern.setBounds (margin + 50, 222, 32, 30);
     randomPattern.setBounds (margin + 86, 222, 78, 30);
     generate.setBounds (margin + 168, 222, 80, 30);
-    steps.setBounds (margin + 256, 128, 540, 131);
+    steps.setBounds (margin + 256, 128, 496, 131);
     trigger.setBounds (margin + 90, 99, 158, 25);
-    length.setBounds (margin + 256 + 540 - 158, 99, 158, 25);
+    length.setBounds (margin + 256 + 496 - 158, 99, 158, 25);
     for (size_t i = 0; i < rhythm.knobs.size(); ++i)
-        rhythm.knobs[i]->setBounds (margin + 804 + (int) i * 70, 144, 70, 96);
+        rhythm.knobs[i]->setBounds (margin + 758 + (int) i * 66, 144, 66, 96);
 
     // Three rows share one column width, so knobs line up down the panel as far as they can.
     const auto row = [&] (size_t first, size_t last, int y, int height)

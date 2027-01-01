@@ -181,10 +181,23 @@ void Engine::processBypassed (const EngineParams& params, const Transport& trans
 }
 
 //==============================================================================
+// What a loose hand does to a step, 0 to 1. It depends only on the place in the
+// song, so a bounce has the same feel as what was heard.
+float Engine::whim (int64_t step, int which) const
+{
+    uint64_t x = ((uint64_t) step * 4 + (uint64_t) which + 1) * 0x9E3779B97F4A7C15ull;
+    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+    x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+    return (float) ((x ^ (x >> 31)) >> 40) / (float) (1 << 24);
+}
+
+// Steps are only ever late, never early, so none is lost at the start of a take.
+// The very first one is on time: it answers the key that started the pattern.
 double Engine::stepStart (int64_t step) const
 {
     const double late = (step & 1) != 0 ? 0.5 * (double) p.swing : 0.0;
-    return ((double) step + late) * p.stepBeats;
+    const double loose = step == 0 ? 0.0 : (double) (p.human * whim (step, 0)) * juce::jmin (0.06, 0.2 * p.stepBeats);
+    return ((double) step + late) * p.stepBeats + loose;
 }
 
 void Engine::syncTo (double ppq)
@@ -241,10 +254,9 @@ void Engine::process (const EngineParams& params, const Transport& transport, co
         cut (0);
 
     // Where are we in the pattern?
-    const bool gridChanged = ! juce::exactlyEqual (lastStepBeats, p.stepBeats)
-                          || ! juce::exactlyEqual (lastSwing, (double) p.swing);
+    // Swing and humanize only move the steps still to come, so turning them never plays one twice.
+    const bool gridChanged = ! juce::exactlyEqual (lastStepBeats, p.stepBeats);
     lastStepBeats = p.stepBeats;
-    lastSwing = p.swing;
 
     if (transport.playing)
     {
@@ -581,6 +593,7 @@ void Engine::fireStep (int64_t step)
     displayStep = index;
     samplesSinceStep = 0;
     lastStepStruck = false;
+    lastStep = step;
     lastStepLevel = p.steps[index];
     pendingStrike = -1;
 
@@ -615,6 +628,9 @@ void Engine::strikePattern (int stepLevel)
     float level = normal, brightness = 1.0f;
     if (stepLevel == stepAccent) { level = 1.0f;            brightness = 1.0f + 0.4f * p.accent; }
     if (stepLevel == stepGhost)  { level = normal * 0.42f;  brightness = 0.65f; }
+
+    level      *= 1.0f - 0.45f * p.human * whim (lastStep, 1);
+    brightness *= 1.0f + 0.35f * p.human * (whim (lastStep, 2) - 0.5f);
 
     const int root = lowestKey();
     level *= 0.35f + 0.65f * (float) velocity[(size_t) root] / 127.0f;

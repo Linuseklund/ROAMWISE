@@ -100,6 +100,7 @@ APVTS::ParameterLayout createParameterLayout()
         choice  ("trigger", "Trigger", { "Pattern", "MIDI" }, 0),
         choice  ("rate", "Rhythm rate", names (stepRates), 3),
         percent ("swing", "Swing", 0.0f),
+        percent ("human", "Humanize", 0.0f),
         percent ("gate", "Gate", 1.0f),
         percent ("accent", "Accent", 0.5f),
         percent ("prob", "Chance", 1.0f),

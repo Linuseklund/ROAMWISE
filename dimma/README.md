@@ -17,7 +17,7 @@ katodstrålerör och VU-mätare. På telefonen känns rattarnas lägen i fingret
 
 | Del | Vad den gör |
 | --- | --- |
-| **Rhythm** | 64 mönster och ett eget, på 16 eller 32 steg. Klicka på stegen för accent, normal, svag eller av. *Pattern* spelar mönstret medan du håller en tangent, *MIDI* slår ackordet en gång per tryck. |
+| **Rhythm** | 64 mönster och ett eget, på 16 eller 32 steg. Klicka på stegen för accent, normal, svag eller av. *Pattern* spelar mönstret medan du håller en tangent, *MIDI* slår ackordet en gång per tryck. *Swing* försenar vartannat steg. *Humanize* låter stegen komma lite sent och olika hårt, som från en hand, men likadant varje gång låten spelas. |
 | **Chord** | 13 ackordtyper. *Thru* spelar de toner du håller ned, som de är. |
 | **Oscillators** | Två oscillatorer med åtta vågformer, FM, detune och sub. |
 | **Filter** | 24 dB lågpass, bandpass eller högpass, med envelope per slag och långsam LFO. |
@@ -25,7 +25,7 @@ katodstrålerör och VU-mätare. På telefonen känns rattarnas lägen i fingret
 | **Phaser, Delay, Reverb** | Ekot följer låtens tempo. Över 100 % feedback matar det sig självt. |
 | **Output** | *Low cut* lämnar plats för kick och bas. *Width* går från mono till extra brett. *Dust* är knaster och brus. |
 
-- Tärningen slumpar en modul. *Randomise all* slumpar mönster, swing, gate, accent, ackord, ljud och
+- Tärningen slumpar en modul. *Randomise all* slumpar mönster, swing, humanize, gate, accent, ackord, ljud och
   effekter, men rör inte Rate, Chance, MIDI-läget, Dust, Low cut, Width eller volymen.
 - *Undo* och *Redo* går ett steg i taget, hundra steg bakåt.
 - *Panic* tystar allt direkt, även ekot.

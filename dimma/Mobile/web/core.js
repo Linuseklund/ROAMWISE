@@ -8,7 +8,7 @@ globalThis.DimmaCore = class {
     this.me = x.dimmaCreate();
     const floats = (n) => new Float32Array(x.memory.buffer, x.malloc(n * 4), n);
     const ints = (n) => new Int32Array(x.memory.buffer, x.malloc(n * 4), n);
-    this.values = floats(50);
+    this.values = floats(51);
     this.steps = ints(32);
     this.six = ints(6);
     if (sampleRate) {

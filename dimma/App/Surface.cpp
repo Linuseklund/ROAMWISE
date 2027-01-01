@@ -33,9 +33,9 @@ constexpr std::array<std::array<C, Surface::numKnobs>, Surface::numPages> knobs 
        { "distType", "Distortion", "Type", red },      { "drive", "Distortion", "Drive", red },     { "distTone", "Distortion", "Tone", red },        { "distMix", "Distortion", "Mix", red },
        { "phRate", "Phaser", "Rate", violet },         { "phDepth", "Phaser", "Depth", violet },    { "phFb", "Phaser", "Feedback", violet },         { "phMix", "Phaser", "Mix", violet } }},
     {{ { "pattern", "Rhythm", "Pattern", green },      { "rate", "Rhythm", "Rate", green },         { "swing", "Rhythm", "Swing", green },            { "gate", "Rhythm", "Gate", green },
-       { "accent", "Rhythm", "Accent", green },        { "prob", "Rhythm", "Chance", green },       { "tempo", "Rhythm", "Tempo", green },            { "dust", "Output", "Dust", white },
+       { "accent", "Rhythm", "Accent", green },        { "prob", "Rhythm", "Chance", green },       { "tempo", "Rhythm", "Tempo", green },            { "human", "Rhythm", "Humanize", green },
        { "chord", "Chord", "Type", blue },             { "inversion", "Chord", "Inversion", blue }, { "octave", "Chord", "Octave", blue },            { "open", "Chord", "Open voicing", blue },
-       { "rvSize", "Reverb", "Size", indigo },         { "rvDecay", "Reverb", "Decay", indigo },    { "rvDamp", "Reverb", "Damping", indigo },        { "rvMix", "Reverb", "Mix", indigo },
+       { "rvSize", "Reverb", "Size", indigo },         { "rvDecay", "Reverb", "Decay", indigo },    { "rvDamp", "Reverb", "Damping", indigo },        { "dust", "Output", "Dust", white },
        { "dlTime", "Delay", "Time", cyan },            { "dlFb", "Delay", "Feedback", cyan },       { "dlTone", "Delay", "Tone", cyan },              { "dlWow", "Delay", "Wow", cyan },
        { "dlPing", "Delay", "Ping-pong", cyan },       { "dlMix", "Delay", "Mix", cyan },           { "lowCut", "Output", "Low cut", white },         { "width", "Output", "Width", white } }}
 }};

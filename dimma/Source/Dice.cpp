@@ -116,6 +116,7 @@ void Dice::rollOne (Values& v, Module module)
             v.swing   = chance (0.6f) ? 0.0f : range (0.1f, 0.5f);
             v.gate    = chance (0.7f) ? 1.0f : range (0.4f, 0.9f);
             v.accent  = range (0.3f, 0.8f);
+            v.human   = chance (0.5f) ? 0.0f : range (0.1f, 0.4f);
             break;
 
         case Module::chord:

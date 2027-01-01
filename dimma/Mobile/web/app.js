@@ -7,7 +7,7 @@ const THRU = PARAM.chord.hi;      // no chord: the held keys as they are
 
 // name, module number for the dice, knobs
 const SECTIONS = [
-  ["Rhythm", 0, { rate: "Rate", swing: "Swing", gate: "Gate", accent: "Accent", prob: "Chance", tempo: "Tempo", trigger: "Played by" }],
+  ["Rhythm", 0, { rate: "Rate", swing: "Swing", human: "Humanize", gate: "Gate", accent: "Accent", prob: "Chance", tempo: "Tempo", trigger: "Played by" }],
   ["Chord", 1, { chord: "Type", inversion: "Inversion", octave: "Octave", open: "Voicing", attack: "Attack", decay: "Decay" }],
   ["Osc", 2, { waveA: "A wave", waveB: "B wave", tuneB: "B tune", mixAB: "A/B mix", fm: "FM B to A", pw: "Pulse width", detune: "Detune", sub: "Sub" }],
   ["Filter", 3, { fltMode: "Mode", cutoff: "Cutoff", reso: "Resonance", fltEnv: "Envelope", lfoRate: "LFO rate", lfoDepth: "LFO depth" }],
@@ -25,15 +25,15 @@ const store = {
   set(key, value) { try { localStorage.setItem("dimma." + key, JSON.stringify(value)); return true; } catch { return false; } },
 };
 const fresh = (preset) => ({ values: [...preset.values], steps: [...(preset.steps ?? DATA.patterns[preset.values[0]]?.steps ?? DATA.patterns[0].steps)], name: preset.name, about: preset.about ?? "" });
-const sane = (s) => Array.isArray(s?.values) && s.values.length === 50 && s.values.every(Number.isFinite) && Array.isArray(s.steps) && [16, 32].includes(s.steps.length) && typeof s.name === "string";
-const clean = (s) => ({ ...s, values: DATA.params.map((p, i) => clamp(s.values[i], p.lo, p.hi)), steps: s.steps.map((x) => clamp(x | 0, 0, 3)), about: String(s.about ?? "") });
+const sane = (s) => Array.isArray(s?.values) && [50, 51].includes(s.values.length) && s.values.every(Number.isFinite) && Array.isArray(s.steps) && [16, 32].includes(s.steps.length) && typeof s.name === "string";
+const clean = (s) => ({ ...s, values: DATA.params.map((p, i) => clamp(s.values[i] ?? p.def, p.lo, p.hi)), steps: s.steps.map((x) => clamp(x | 0, 0, 3)), about: String(s.about ?? "") });
 
 let own = store.get("presets", []);
 own = Array.isArray(own) ? own.filter(sane).map(clean) : [];
 const saved = store.get("now");
 let now = sane(saved) ? clean(saved) : fresh(DATA.presets[0]);
 let loaded = JSON.stringify([now.values, now.steps]); // to tell whether it has been changed since
-if (sane(saved) && typeof saved.loaded === "string") loaded = saved.loaded;
+if (sane(saved) && saved.values.length === DATA.params.length && typeof saved.loaded === "string") loaded = saved.loaded; // one from before Humanize counts as unchanged
 let undone = [], done = [];
 let section = 3, hold = true, base = 48;
 

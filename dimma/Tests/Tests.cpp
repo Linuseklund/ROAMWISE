@@ -227,6 +227,44 @@ void testTiming()
     }
 
     {
+        const auto take = [] (float human, int block)
+        {
+            Rig r (48000.0, block);
+            blips (r);
+            r.set ("pattern", 46.0f);
+            r.set ("human", human);
+            r.host.bpm = 120.0;
+            return r.run (4.0, { { 0.0, 48, 100 } });
+        };
+        const auto loose = take (1.0f, 512);
+        const auto found = onsets (loose, 0.01f, (int) (0.06 * 48000));
+        double least = 1.0, most = 0.0;
+        for (size_t i = 0; i < found.size(); ++i)
+        {
+            const double late = found[i] / 48000.0 - 0.125 * (double) i;
+            least = juce::jmin (least, late);
+            most = juce::jmax (most, late);
+        }
+        check (found.size() == 32 && least > -0.002 && most > 0.015 && most < 0.034,
+               "humanize: every step is there, " + juce::String (least * 1000.0, 1) + " to " + juce::String (most * 1000.0, 1) + " ms late");
+        check (onsets (take (1.0f, 64), 0.01f, (int) (0.06 * 48000)).size() == found.size()
+                   && std::abs (onsets (take (1.0f, 64), 0.01f, (int) (0.06 * 48000)).back() - found.back()) <= 1, "humanize is the same whatever the block size");
+
+        Rig r;
+        blips (r);
+        r.set ("pattern", 46.0f);
+        r.host.bpm = 120.0;
+        int count = 0;
+        for (int i = 0; i < 16; ++i) // turned all the time while it plays
+        {
+            r.set ("human", (float) (i % 5) * 0.25f);
+            r.set ("swing", (float) (i % 3) * 0.5f);
+            count += (int) onsets (r.run (0.25, i == 0 ? std::vector<NoteEvent> { { 0.0, 48, 100 } } : std::vector<NoteEvent> {}), 0.01f, (int) (0.03 * 48000)).size();
+        }
+        check (count >= 26 && count <= 33, "turning swing and humanize while it plays does not double the steps (" + juce::String (count) + " of 32)");
+    }
+
+    {
         Rig r;
         blips (r);
         r.set ("pattern", 0.0f); // One hit, on step 1
@@ -958,8 +996,12 @@ void testEditor()
         std::abort();
     };
 
-    // 50 parameters: all but pattern, trigger, open and tempo are knobs.
-    bool explained = knobs.size() == 46;
+    // 51 parameters: all but pattern, trigger, open and tempo are knobs.
+    bool explained = knobs.size() == 47;
+    bool inside = true;
+    for (auto* k : knobs)
+        inside = inside && k->getParentComponent()->getLocalBounds().reduced (20, 0).contains (k->getBounds());
+    check (inside, "every knob is inside the window");
     for (auto* k : knobs)
         explained = explained && k->getTitle().isNotEmpty() && k->getTooltip().isNotEmpty() && k->getWantsKeyboardFocus();
     for (auto* a : others)

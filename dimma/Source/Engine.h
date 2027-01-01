@@ -16,7 +16,7 @@ struct EngineParams
 {
     Steps steps {};
     double stepBeats = 0.25;
-    float swing = 0, gate = 1, accent = 0.5f, probability = 1;
+    float swing = 0, human = 0, gate = 1, accent = 0.5f, probability = 1;
     bool  midiTrigger = false;
 
     int   chordType = 0, inversion = 0, octave = 0;
@@ -120,6 +120,7 @@ private:
     void  publishChord (const Chord&, int root);
 
     double stepStart (int64_t step) const;
+    float  whim (int64_t step, int which) const;
     void   syncTo (double ppq);
 
     void renderVoices (int start, int count);
@@ -153,11 +154,12 @@ private:
 
     // Clock
     double blockPpq = 0, ppqPerSample = 0, expectedPpq = 0, freePpq = 0;
-    double lastStepBeats = 0, lastSwing = -1;
+    double lastStepBeats = 0;
     bool   wasPlaying = false;
     bool   freeRunning = false;            // pattern started by a key, with no transport
     int64_t nextStep = 0;
     int    lastStepLevel = 0;
+    int64_t lastStep = 0;
     bool   lastStepStruck = false;
     Chord  lastChord;
     int    samplesSinceStep = 1 << 28;

@@ -33,7 +33,8 @@ enum class Module { rhythm, chord, oscillators, filter, distortion, phaser, dela
     X (phRate) X (phDepth) X (phFb) X (phMix) \
     X (dlTime) X (dlFb) X (dlTone) X (dlWow) X (dlPing) X (dlMix) \
     X (rvSize) X (rvDecay) X (rvDamp) X (rvMix) \
-    X (lowCut) X (width) X (dust) X (volume)
+    X (lowCut) X (width) X (dust) X (volume) \
+    X (human) // the phone saves values by place, so new ones go last
 
 // A complete set of values in real units.
 struct Values
