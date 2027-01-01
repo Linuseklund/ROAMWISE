@@ -74,7 +74,7 @@ Den finns som webbsida och som iPhone-app.
 
 `Mobile/build.sh <JUCE> <mapp>` bygger webbsidan (kräver Emscripten), och
 `Mobile/iphone.sh <JUCE> <mapp>` plockar ihop ett färdigt Xcode-projekt.
-`node Mobile/icon.cjs` ritar om ikonen till hemskärmen.
+`node Mobile/icon.cjs` ritar om ikonerna till hemskärmen och Macen.
 `DimmaTests phone <svar>` och `node Mobile/check.cjs <mapp> <svar>` jämför sidan med pluginen.
 Ändras parametrar, mönster eller presets ska `data.js` från `DimmaTests phone` kopieras till `Mobile/web/`.
 

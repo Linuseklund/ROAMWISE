@@ -1,4 +1,4 @@
-// Draws the home screen icon: the app's own meter under warm light, with fog ridges printed on the dial.
+// Draws the icon for the home screen and the Mac: the app's own meter under warm light, with fog ridges printed on the dial.
 //   node Mobile/icon.cjs        (needs Playwright)
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const plate = seed => `<linearGradient id="metal" x2="0" y2="1"><stop stop-color="#e6e3d6"/><stop offset=".5" stop-color="#c9c6ba"/><stop offset="1" stop-color="#9d998c"/></linearGradient>
@@ -31,6 +31,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" 
     <circle cx="512" cy="905" r="135" fill="url(#cap)"/>
     <rect x="128" y="150" width="768" height="700" rx="62" fill="none" stroke="#2a1a00" stroke-width="40" opacity=".55" filter="url(#haze)"/>
     <path d="M128 150H820L330 850H128Z" fill="url(#shine)" opacity=".55"/></g></svg>`;
+const mac = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><filter id="drop" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"/></filter><clipPath id="body"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath></defs><rect x="100" y="112" width="824" height="824" rx="185" opacity=".4" filter="url(#drop)"/><g clip-path="url(#body)"><g transform="translate(100 100) scale(.8047)">${svg.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g></g><rect x="102" y="102" width="820" height="820" rx="183" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="3"/></svg>`;
 (async () => {
   const browser = await chromium.launch(), web = path.join(__dirname, 'web');
   for (const [size, file] of [[1024, path.join(__dirname, 'iphone/App/Assets.xcassets/AppIcon.appiconset/icon.png')], [512, path.join(web, 'icon-512.png')], [180, path.join(web, 'icon-180.png')]]) {
@@ -38,5 +39,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" 
     await page.setContent(`<style>body{margin:0}svg{display:block;width:${size}px;height:${size}px}</style>${svg}`);
     fs.writeFileSync(file, await page.screenshot({ clip: { x: 0, y: 0, width: size, height: size } }));
   }
+  const page = await browser.newPage({ viewport: { width: 1024, height: 1024 } });
+  await page.setContent(`<style>body{margin:0}svg{display:block}</style>${mac}`); fs.writeFileSync(path.join(__dirname, '../App/icon.png'), await page.screenshot({ omitBackground: true }));
   await browser.close();
 })();
