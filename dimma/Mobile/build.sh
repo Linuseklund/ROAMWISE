@@ -21,6 +21,6 @@ emcc -O3 -sSTANDALONE_WASM --no-entry -sINITIAL_MEMORY=33554432 \
     "$work"/*.o -o "$work/dimma.wasm"
 
 cp "$here"/../LICENSE "$out/LICENSE.txt"
-cp "$here"/web/* "$here"/../Resources/Barlow-{Medium,SemiBold}.ttf "$here"/../Resources/Barlow-OFL.txt "$out"
+cp "$here"/web/* "$here"/../Resources/{Barlow-{Medium,SemiBold},Jost-SemiBold}.ttf "$here"/../Resources/{Barlow,Jost}-OFL.txt "$out"
 printf 'const DIMMA_WASM = "%s";\n' "$(base64 < "$work/dimma.wasm" | tr -d '\n')" > "$out/wasm.js"
 ls -l "$out"

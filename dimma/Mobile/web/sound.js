@@ -15,6 +15,7 @@ const Sound = (() => {
       panic: () => app.postMessage(["panic"]),
       roll: (values, module) => app.postMessage(["roll", values, module, seed()]),
       pattern: (length) => app.postMessage(["pattern", length, seed()]),
+      tick: (firm) => app.postMessage(["tick", firm]), // felt in the finger
       wake() {},
       listen() {},
       heard(six, samples, rate) { // called by the app
@@ -94,6 +95,7 @@ const Sound = (() => {
     panic: () => send("panic"),
     roll: (values, module) => dice("roll", values, module, seed()),
     pattern: (length) => dice("pattern", length, seed()),
+    tick(firm) { navigator.vibrate?.(firm ? 8 : 4); },
     wake() { if (context && context.state !== "running") context.resume().catch(() => {}); },
     listen() {
       if (!analyser) return;

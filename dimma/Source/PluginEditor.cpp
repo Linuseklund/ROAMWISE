@@ -1,6 +1,5 @@
 #include "PluginEditor.h"
 
-#include "DimmaFontsData.h"
 #include "Presets.h"
 
 #include <map>
@@ -16,13 +15,6 @@ using juce::String;
 //==============================================================================
 namespace
 {
-juce::Typeface::Ptr typeface (bool semi)
-{
-    static const auto m = juce::Typeface::createSystemTypefaceFor (DimmaFonts::BarlowMedium_ttf, DimmaFonts::BarlowMedium_ttfSize);
-    static const auto s = juce::Typeface::createSystemTypefaceFor (DimmaFonts::BarlowSemiBold_ttf, DimmaFonts::BarlowSemiBold_ttfSize);
-    return semi ? s : m;
-}
-
 juce::PopupMenu::Options menuBelow (juce::Component& c)
 {
     return juce::PopupMenu::Options().withTargetComponent (c).withParentComponent (c.getTopLevelComponent());
@@ -84,43 +76,8 @@ String hintFor (const String& id)
     return found != hints.end() ? found->second : "";
 }
 
-void drawFocus (Graphics& g, juce::Rectangle<int> area)
-{
-    g.setColour (colour::text);
-    g.drawRoundedRectangle (area.toFloat().reduced (0.75f), 3.0f, 1.5f);
-}
-
 String presetTitle (const Preset& p) { return String::fromUTF8 (p.name) + "   " + String::fromUTF8 (p.about); }
 } // namespace
-
-Look::Look()
-{
-    setDefaultSansSerifTypeface (typeface (false));
-    setColour (juce::PopupMenu::backgroundColourId, colour::raised);
-    setColour (juce::PopupMenu::textColourId, colour::text);
-    setColour (juce::PopupMenu::headerTextColourId, colour::label);
-    setColour (juce::PopupMenu::highlightedBackgroundColourId, colour::sea);
-    setColour (juce::PopupMenu::highlightedTextColourId, colour::ground);
-}
-
-juce::Font Look::medium (float size) { return juce::Font (juce::FontOptions (typeface (false)).withPointHeight (size)); }
-juce::Font Look::semi (float size)   { return juce::Font (juce::FontOptions (typeface (true)).withPointHeight (size)); }
-
-void Look::drawPopupMenuBackground (Graphics& g, int, int) { g.fillAll (colour::raised); }
-
-void Look::drawPopupMenuSectionHeader (Graphics& g, const juce::Rectangle<int>& area, const String& name)
-{
-    g.setFont (semi (14.0f));
-    g.setColour (colour::sea);
-    g.drawText (name, area.reduced (10, 0), Justification::centredLeft, true);
-}
-
-void Look::drawCornerResizer (Graphics& g, int w, int h, bool over, bool dragging)
-{
-    g.setColour (over || dragging ? colour::lamp : colour::track);
-    for (float d : { 5.0f, 9.0f })
-        g.drawLine ((float) w - 3.0f - d, (float) h - 3.0f, (float) w - 3.0f, (float) h - 3.0f - d, 1.5f);
-}
 
 //==============================================================================
 Adjustable::Adjustable (const String& title)
@@ -146,7 +103,7 @@ bool Adjustable::keyPressed (const juce::KeyPress& key)
 void Adjustable::paintOverChildren (Graphics& g)
 {
     if (hasKeyboardFocus (false))
-        drawFocus (g, getLocalBounds());
+        draw::focus (g, getLocalBounds());
 }
 
 void Adjustable::valueChanged()
@@ -191,47 +148,20 @@ void Knob::paint (Graphics& g)
     const bool active = dragging;
     const auto area = getLocalBounds().toFloat();
     if (hasKeyboardFocus (false))
-        drawFocus (g, getLocalBounds().reduced (2, 0));
+        draw::focus (g, getLocalBounds().reduced (2, 0));
 
     g.setFont (Look::medium (13.0f));
     g.setColour (colour::label);
     g.drawText (caption, getLocalBounds().removeFromTop (17), Justification::centred, false);
 
-    const juce::Point<float> centre (area.getCentreX(), 17.0f + 29.0f);
-    const auto  params = getRotaryParameters();
-    const float pos    = (float) valueToProportionOfLength (getValue());
-    const float angle  = juce::jmap (pos, params.startAngleRadians, params.endAngleRadians);
-
-    // Settings that go both ways are drawn from the middle.
-    const float zero = getMinimum() < 0.0 && getMaximum() > 0.0 && juce::exactlyEqual (-getMinimum(), getMaximum())
-                         ? juce::jmap (0.5f, params.startAngleRadians, params.endAngleRadians) : params.startAngleRadians;
-
-    constexpr float arcRadius = 24.0f;
-    const juce::PathStrokeType stroke (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::butt);
-
-    juce::Path track;
-    track.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f, params.startAngleRadians, params.endAngleRadians, true);
-    g.setColour (colour::track);
-    g.strokePath (track, stroke);
-
-    juce::Path arc;
-    arc.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f, juce::jmin (zero, angle), juce::jmax (zero, angle), true);
-    g.setColour (active ? colour::lamp : colour::sea);
-    g.strokePath (arc, stroke);
-
-    const auto body = juce::Rectangle<float> (36.0f, 36.0f).withCentre (centre);
-    g.setGradientFill ({ colour::raised.brighter (isMouseOver() ? 0.16f : 0.08f), 0.0f, body.getY(), colour::raised.darker (0.25f), 0.0f, body.getBottom(), false });
-    g.fillEllipse (body);
-
-    juce::Path pointer;
-    pointer.addRoundedRectangle (-1.25f, -15.5f, 2.5f, 9.0f, 1.25f);
-    g.setColour (active ? colour::lamp : colour::text);
-    g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (centre));
+    // A list clicks from one mark to the next, anything else has a scale from 0 to 10.
+    const int marks = choices != nullptr ? juce::jmax (2, choices->choices.size()) : 11;
+    draw::dial (g, { area.getCentreX(), 17.0f + 29.0f }, 28.0f, (float) valueToProportionOfLength (getValue()), marks, tint, active, isMouseOver());
 
     auto valueArea = getLocalBounds().removeFromBottom (20);
     const auto text = param.getCurrentValueAsText();
     g.setFont (Look::semi (13.0f));
-    g.setColour (active ? colour::lamp : colour::text);
+    g.setColour (active ? colour::alert : colour::text);
 
     if (choices != nullptr)
     {
@@ -353,8 +283,8 @@ void Knob::typeValue()
     typing->setBorder ({});
     typing->setColour (juce::TextEditor::backgroundColourId, colour::well);
     typing->setColour (juce::TextEditor::textColourId, colour::lamp);
-    typing->setColour (juce::TextEditor::highlightColourId, colour::track);
-    typing->setColour (juce::TextEditor::highlightedTextColourId, colour::text);
+    typing->setColour (juce::TextEditor::highlightColourId, colour::label);
+    typing->setColour (juce::TextEditor::highlightedTextColourId, colour::glow);
     typing->setColour (juce::TextEditor::outlineColourId, colour::lamp);
     typing->setColour (juce::TextEditor::focusedOutlineColourId, colour::lamp);
     typing->setColour (juce::CaretComponent::caretColourId, colour::lamp);
@@ -413,43 +343,39 @@ void Knob::showChoices()
 //==============================================================================
 void TextButton::paintButton (Graphics& g, bool over, bool down)
 {
-    const float alpha = isEnabled() ? 1.0f : 0.4f;
-    g.setColour ((down ? colour::lamp : over ? colour::raised.brighter (0.15f) : colour::raised).withMultipliedAlpha (alpha));
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
-    g.setColour ((down ? colour::ground : colour::text).withMultipliedAlpha (alpha));
+    draw::key (g, getLocalBounds().toFloat(), down ? colour::lamp : tint, { .over = over, .sunk = down, .enabled = isEnabled() });
+    g.setColour (colour::text.withMultipliedAlpha (isEnabled() ? 1.0f : 0.45f));
     g.setFont (Look::semi (13.5f));
-    g.drawText (getName(), getLocalBounds(), Justification::centred, false);
+    g.drawText (getName(), getLocalBounds().translated (0, down ? 1 : -1), Justification::centred, false);
     if (hasKeyboardFocus (false))
-        drawFocus (g, getLocalBounds());
+        draw::focus (g, getLocalBounds());
 }
 
 void ArrowButton::paintButton (Graphics& g, bool over, bool down)
 {
-    g.setColour (down ? colour::lamp : over ? colour::raised.brighter (0.15f) : colour::raised);
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
-
-    const auto c = getLocalBounds().toFloat().getCentre();
+    draw::key (g, getLocalBounds().toFloat(), down ? colour::lamp : colour::raised, { .over = over, .sunk = down });
+    const auto c = getLocalBounds().toFloat().getCentre().translated (0.0f, down ? 1.0f : -1.0f);
     const float s = right ? 1.0f : -1.0f;
     juce::Path chevron;
     chevron.startNewSubPath (c.x - 2.5f * s, c.y - 5.0f);
     chevron.lineTo (c.x + 2.5f * s, c.y);
     chevron.lineTo (c.x - 2.5f * s, c.y + 5.0f);
-    g.setColour (down ? colour::ground : colour::text);
+    g.setColour (colour::text);
     g.strokePath (chevron, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     if (hasKeyboardFocus (false))
-        drawFocus (g, getLocalBounds());
+        draw::focus (g, getLocalBounds());
 }
 
 void DiceButton::paintButton (Graphics& g, bool over, bool down)
 {
-    const auto die = juce::Rectangle<float> (16.0f, 16.0f).withCentre (getLocalBounds().toFloat().getCentre());
-    g.setColour (down ? colour::lamp : over ? colour::text : colour::label);
-    g.fillRoundedRectangle (die, 3.5f);
-    g.setColour (colour::panel);
-    for (auto offset : { juce::Point<float> (-4.0f, -4.0f), { 4.0f, -4.0f }, { 0.0f, 0.0f }, { -4.0f, 4.0f }, { 4.0f, 4.0f } })
-        g.fillEllipse (juce::Rectangle<float> (3.0f, 3.0f).withCentre (die.getCentre() + offset));
+    const auto die = juce::Rectangle<float> (21.0f, 22.0f).withCentre (getLocalBounds().toFloat().getCentre());
+    draw::key (g, die, down ? colour::lamp : colour::raised, { .over = over, .sunk = down });
+    g.setColour (colour::text);
+    const auto c = die.getCentre().translated (0.0f, down ? 0.5f : -1.0f);
+    for (auto offset : { juce::Point<float> (-4.5f, -4.5f), { 4.5f, -4.5f }, { 0.0f, 0.0f }, { -4.5f, 4.5f }, { 4.5f, 4.5f } })
+        g.fillEllipse (juce::Rectangle<float> (3.2f, 3.2f).withCentre (c + offset));
     if (hasKeyboardFocus (false))
-        drawFocus (g, getLocalBounds());
+        draw::focus (g, getLocalBounds());
 }
 
 Switch::Switch (const String& name, juce::StringArray items, const String& hint) : Adjustable (name), options (std::move (items))
@@ -460,18 +386,12 @@ Switch::Switch (const String& name, juce::StringArray items, const String& hint)
 
 void Switch::paint (Graphics& g)
 {
-    g.setColour (colour::well);
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
     const float w = (float) getWidth() / (float) options.size();
     for (int i = 0; i < options.size(); ++i)
     {
-        const auto r = juce::Rectangle<float> ((float) i * w, 0.0f, w, (float) getHeight()).reduced (2.0f);
-        if (i == selected)
-        {
-            g.setColour (colour::sea);
-            g.fillRoundedRectangle (r, 2.0f);
-        }
-        g.setColour (i == selected ? colour::ground : colour::label);
+        const auto r = juce::Rectangle<float> ((float) i * w, 0.0f, w, (float) getHeight()).reduced (1.0f, 0.0f);
+        draw::key (g, r, i == selected ? tint : colour::raised, { .over = false, .sunk = i == selected });
+        g.setColour (colour::text);
         g.setFont (Look::semi (12.5f));
         g.drawText (options[i], r, Justification::centred, false);
     }
@@ -563,11 +483,11 @@ bool StepGrid::keyPressed (const juce::KeyPress& key)
 
 juce::Rectangle<float> StepGrid::cell (int index) const
 {
-    constexpr float gap = 5.0f, beatGap = 13.0f;
-    const float w = ((float) getWidth() - 12.0f * gap - 3.0f * beatGap) / 16.0f;
-    const float row = (float) (getHeight() * numSteps / steps.length); // 32 steps are two rows of 16
+    constexpr float gap = 5.0f, beatGap = 13.0f, side = 10.0f, top = 7.0f;
+    const float w = ((float) getWidth() - 2.0f * side - 12.0f * gap - 3.0f * beatGap) / 16.0f;
+    const float row = ((float) getHeight() - top) * (float) numSteps / (float) steps.length; // 32 steps are two rows of 16
     const int column = index % numSteps;
-    return { (float) column * (w + gap) + (float) (column / 4) * (beatGap - gap), row * (float) (index / numSteps), w, row - 20.0f };
+    return { side + (float) column * (w + gap) + (float) (column / 4) * (beatGap - gap), top + row * (float) (index / numSteps), w, row - 20.0f };
 }
 
 int StepGrid::indexAt (juce::Point<float> p) const
@@ -581,29 +501,41 @@ int StepGrid::indexAt (juce::Point<float> p) const
 
 void StepGrid::paint (Graphics& g)
 {
+    draw::window (g, getLocalBounds().toFloat());
     for (int i = 0; i < steps.length; ++i)
     {
         const auto r = cell (i);
         const int  level = steps[i];
         const bool now = i == playing;
 
-        g.setColour (now && level == stepOff ? colour::track : colour::well);
-        g.fillRoundedRectangle (r, 3.0f);
+        // A slider in its slot: a groove, the travel below the cap, and the cap.
+        g.setColour (now ? Colour (0xff49453b) : Colour (i % 4 == 0 ? 0xff33302a : 0xff26241f));
+        g.fillRoundedRectangle (r, 2.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.75f));
+        g.fillRect (r.withSizeKeepingCentre (3.0f, r.getHeight() - 6.0f));
 
+        const float height = level == stepAccent ? 1.0f : level == stepNormal ? 0.64f : level == stepGhost ? 0.3f : 0.0f;
+        const float tall = r.getHeight() > 60.0f ? 11.0f : 8.0f;
+        const auto  cap = r.withHeight (tall).withY (r.getY() + (r.getHeight() - tall) * (1.0f - height));
+        const auto  face = now ? colour::lamp : level == stepOff ? colour::dusk.darker (0.35f) : colour::rhythm;
         if (level != stepOff)
         {
-            const float height = level == stepAccent ? 1.0f : level == stepNormal ? 0.64f : 0.26f;
-            const float alpha  = level == stepAccent ? 1.0f : level == stepNormal ? 0.78f : 0.55f;
-            const auto  bar = r.withTop (r.getBottom() - r.getHeight() * height);
-            g.setColour (now ? colour::lamp : colour::sea.withAlpha (alpha));
-            g.fillRoundedRectangle (bar, 3.0f);
+            g.setColour (face.withAlpha (now ? 0.85f : 0.6f));
+            g.fillRoundedRectangle (r.withTop (cap.getCentreY()), 2.0f);
         }
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (cap.translated (0.0f, 2.0f), 1.5f);
+        g.setGradientFill ({ face.brighter (0.25f), 0.0f, cap.getY(), face.darker (0.45f), 0.0f, cap.getBottom(), false });
+        g.fillRoundedRectangle (cap, 1.5f);
+        g.setColour (colour::well);
+        g.fillRect (cap.withSizeKeepingCentre (cap.getWidth(), 1.2f));
+
         if (i == cursor && hasKeyboardFocus (false))
-            drawFocus (g, r.toNearestInt());
+            draw::focus (g, r.toNearestInt());
 
         g.setFont (i % 4 == 0 ? Look::semi (12.5f) : Look::medium (12.5f));
-        g.setColour (now ? colour::lamp : i % 4 == 0 ? colour::text : colour::label);
-        g.drawText (String (i + 1), juce::Rectangle<float> (r.getX() - 4.0f, r.getBottom() + 3.0f, r.getWidth() + 8.0f, 17.0f), Justification::centred, false);
+        g.setColour (now ? colour::lamp : i % 4 == 0 ? colour::glow : colour::dusk);
+        g.drawText (String (i + 1), juce::Rectangle<float> (r.getX() - 4.0f, r.getBottom() + 2.0f, r.getWidth() + 8.0f, 17.0f), Justification::centred, false);
     }
 }
 
@@ -662,23 +594,22 @@ void PatternDisplay::adjust (int direction)
 
 void PatternDisplay::paint (Graphics& g)
 {
-    g.setColour (colour::well);
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
+    draw::window (g, getLocalBounds().toFloat());
 
     auto area = getLocalBounds().reduced (12, 9);
     const bool own = pattern == userPattern;
 
     auto top = area.removeFromTop (area.getHeight() - 20);
     g.setFont (Look::semi (30.0f));
-    g.setColour (colour::sea);
+    g.setColour (colour::rhythm);
     g.drawText (own ? String::fromUTF8 ("\xe2\x80\x93") : String (pattern + 1).paddedLeft ('0', 2), top.removeFromLeft (46), Justification::centredLeft, false);
     g.setFont (Look::semi (16.0f));
-    g.setColour (colour::text);
+    g.setColour (colour::glow);
     g.drawFittedText (own ? String ("Your own") : String (patterns[(size_t) juce::jlimit (0, userPattern - 1, pattern)].name),
                       top, Justification::centredLeft, 1);
 
     g.setFont (Look::medium (13.0f));
-    g.setColour (draggingTempo ? colour::lamp : colour::label);
+    g.setColour (draggingTempo ? colour::lamp : colour::dusk);
     g.drawText ((hostTempo ? "Host  " : "Free  ") + String (bpm, 1) + " BPM", area, Justification::centredLeft, false);
 }
 
@@ -756,6 +687,7 @@ void FogDisplay::refresh()
     std::array<float, 4096> fresh;
     for (int n = processor.readAnalyser (fresh.data(), (int) fresh.size()), i = 0; i < n; ++i)
     {
+        smoothed += (fresh[(size_t) i] * fresh[(size_t) i] - smoothed) * 0.0004f;
         history[(size_t) historyPos] = fresh[(size_t) i];
         historyPos = (historyPos + 1) & (fftSize - 1);
     }
@@ -804,9 +736,21 @@ void FogDisplay::refresh()
 
 void FogDisplay::paint (Graphics& g)
 {
-    const auto area = getLocalBounds().toFloat();
-    const float base = area.getBottom() - 1.0f;
+    const auto all = getLocalBounds().toFloat();
+    draw::window (g, all);
+    const auto area = all.reduced (3.0f).withTrimmedBottom (1.0f);
+    g.setGradientFill ({ Colour (0xff16301c), area.getCentreX(), area.getBottom(), Colour (0xff07110a), area.getX(), area.getY(), true });
+    g.fillRoundedRectangle (area, 3.0f);
 
+    // The squares printed on the glass.
+    const float square = area.getHeight() / 4.0f;
+    g.setColour (colour::phosphor.withAlpha (0.13f));
+    for (int i = 1; i < 4; ++i)
+        g.fillRect (area.getX(), area.getY() + square * (float) i, area.getWidth(), 1.0f);
+    for (float x = area.getX() + square; x < area.getRight() - 2.0f; x += square)
+        g.fillRect (x, area.getY(), 1.0f, area.getHeight());
+
+    const float base = area.getBottom() - 3.0f, usable = area.getHeight() - 20.0f;
     const auto curve = [&] (const Curve& c, float lift, float scale)
     {
         juce::Path path;
@@ -819,22 +763,85 @@ void FogDisplay::paint (Graphics& g)
         return path.createPathWithRoundedCorners (6.0f);
     };
 
-    const float usable = area.getHeight() - 22.0f;
-    for (int b = numBanks - 1; b >= 0; --b)
+    const Graphics::ScopedSaveState saved (g);
+    g.reduceClipRegion (area.toNearestInt());
+    for (int b = numBanks - 1; b >= 0; --b) // the glow that stays behind on the screen
     {
         const float age = (float) (b + 1) / (float) (numBanks + 1);
-        auto path = curve (banks[(size_t) b], age * 20.0f, usable * (1.0f - 0.35f * age));
-        g.setColour (colour::sea.withAlpha (0.34f * (1.0f - age)));
-        g.strokePath (path, juce::PathStrokeType (1.0f));
-        path.lineTo (area.getRight(), base);
-        path.lineTo (area.getX(), base);
-        path.closeSubPath();
-        g.setGradientFill ({ colour::sea.withAlpha (0.16f * (1.0f - age)), 0.0f, area.getY(), colour::sea.withAlpha (0.0f), 0.0f, base, false });
-        g.fillPath (path);
+        g.setColour (colour::phosphor.withAlpha (0.38f * (1.0f - age)));
+        g.strokePath (curve (banks[(size_t) b], age * 16.0f, usable * (1.0f - 0.35f * age)), juce::PathStrokeType (1.0f));
     }
 
-    g.setColour (colour::text.withAlpha (0.85f));
-    g.strokePath (curve (level, 0.0f, usable), juce::PathStrokeType (1.4f));
+    const auto beam = curve (level, 0.0f, usable);
+    g.setColour (colour::phosphor.withAlpha (0.2f));
+    g.strokePath (beam, juce::PathStrokeType (5.0f));
+    g.setColour (colour::phosphor.brighter (0.4f));
+    g.strokePath (beam, juce::PathStrokeType (1.5f));
+
+    g.setGradientFill ({ juce::Colours::white.withAlpha (0.09f), area.getX() + area.getWidth() * 0.25f, area.getY(), juce::Colours::transparentWhite,
+                         area.getX() + area.getWidth() * 0.25f, area.getY() + area.getHeight() * 0.55f, false });
+    g.fillRoundedRectangle (area, 3.0f);
+}
+
+//==============================================================================
+void Meter::show (float loudness)
+{
+    // 0 VU is -18 dB, and the needle is heavy: a third of a second to get there, a little past it, and back.
+    constexpr float dt = 1.0f / 40.0f, pull = 190.0f, drag = 21.0f;
+    const float target = juce::jlimit (0.0f, 1.06f, std::pow (loudness * 7.94f, 0.9f) * 0.71f);
+    speed += (pull * (target - needle) - drag * speed) * dt;
+    const float next = juce::jlimit (-0.01f, 1.08f, needle + speed * dt);
+    const bool moved = std::abs (next - drawn) > 0.002f;
+    needle = next;
+    if (moved)
+    {
+        drawn = next;
+        repaint();
+    }
+}
+
+void Meter::paint (Graphics& g)
+{
+    const auto all = getLocalBounds().toFloat();
+    draw::window (g, all);
+    const auto card = all.reduced (4.0f).withTrimmedBottom (1.0f);
+    g.setGradientFill ({ Colour (0xfff6e7b8), card.getCentreX(), card.getBottom(), Colour (0xffd8c48c), card.getX(), card.getY(), true }); // lit from below
+    g.fillRoundedRectangle (card, 2.0f);
+
+    const Graphics::ScopedSaveState saved (g);
+    g.reduceClipRegion (card.toNearestInt());
+    const juce::Point<float> pivot (card.getCentreX(), card.getBottom() + 26.0f);
+    const float radius = card.getHeight() + 8.0f;
+    const auto angle = [] (float position) { return -0.78f + 1.56f * position; };
+    const auto arc = [&] (float a, float b, float width, Colour c)
+    {
+        juce::Path p;
+        p.addCentredArc (pivot.x, pivot.y, radius, radius, 0.0f, angle (a), angle (b), true);
+        g.setColour (c);
+        g.strokePath (p, juce::PathStrokeType (width));
+    };
+    arc (0.0f, 0.71f, 1.2f, colour::text);
+    arc (0.71f, 1.0f, 3.0f, colour::alert);
+
+    g.setFont (Look::semi (9.5f));
+    for (const auto& [db, name] : { std::pair (-20.0f, "20"), { -10.0f, "10" }, { -7.0f, "7" }, { -5.0f, "5" }, { -3.0f, "3" }, { 0.0f, "0" }, { 3.0f, "3" } })
+    {
+        const float a = angle (std::pow (juce::Decibels::decibelsToGain (db), 0.9f) * 0.71f);
+        g.setColour (db >= 0.0f ? colour::alert : colour::text);
+        g.drawLine ({ pivot.getPointOnCircumference (radius, a), pivot.getPointOnCircumference (radius + 4.0f, a) }, 1.2f);
+        g.drawText (name, juce::Rectangle<float> (16.0f, 10.0f).withCentre (pivot.getPointOnCircumference (radius + 10.0f, a)), Justification::centred, false);
+    }
+    g.setColour (colour::text);
+    g.setFont (Look::plate (12.0f));
+    g.drawText ("VU", card.withTop (card.getBottom() - 21.0f).withHeight (14.0f), Justification::centred, false);
+
+    const juce::Line<float> hand (pivot, pivot.getPointOnCircumference (radius + 3.0f, angle (drawn)));
+    g.setColour (juce::Colours::black.withAlpha (0.2f));
+    g.drawLine ({ hand.getStart().translated (2.0f, 2.0f), hand.getEnd().translated (2.0f, 2.0f) }, 1.6f);
+    g.setColour (colour::text);
+    g.drawLine (hand, 1.5f);
+    g.setGradientFill ({ juce::Colours::white.withAlpha (0.35f), card.getX(), card.getY(), juce::Colours::transparentWhite, card.getX() + 24.0f, card.getBottom(), false });
+    g.fillRect (card);
 }
 
 //==============================================================================
@@ -859,6 +866,7 @@ void Keys::paint (Graphics& g)
 {
     const auto sounding = [this] (int n) { return n < 64 ? (low >> n) & 1 : (high >> (n - 64)) & 1; };
 
+    g.fillAll (colour::well);
     for (const bool black : { false, true })
         for (int n = lowest; n <= highest; ++n)
         {
@@ -869,22 +877,28 @@ void Keys::paint (Graphics& g)
 
             if (black) // a gap in the ground colour keeps black keys readable next to lit ones
             {
-                g.setColour (colour::ground);
+                g.setColour (colour::well);
                 g.fillRect (r.expanded (1.0f, 0.0f).withBottom (r.getBottom() + 1.0f));
             }
-            g.setColour (lit ? colour::lamp : black ? colour::raised : colour::label.withMultipliedBrightness (0.85f));
+            const auto face = lit ? colour::lamp : black ? colour::edge : colour::raised;
+            g.setGradientFill ({ face.darker (black || lit ? 0.0f : 0.16f), 0.0f, r.getY(), face.brighter (black ? 0.1f : 0.05f), 0.0f, r.getY() + r.getHeight() * 0.4f, false });
             g.fillRoundedRectangle (r, 2.0f);
+            if (! lit) // the front edge, in shadow
+            {
+                g.setColour (black ? Colour (0xff4b473d) : colour::track);
+                g.fillRect (r.reduced (1.0f, 0.0f).withTop (r.getBottom() - 3.0f).withHeight (2.0f));
+            }
 
             if (held)
             {
-                g.setColour (lit ? colour::ground : black ? colour::text : colour::ground);
+                g.setColour (black && ! lit ? colour::glow : colour::text);
                 g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre ({ r.getCentreX(), r.getBottom() - 9.0f }));
             }
             else if (n % 12 == 0)
             {
-                g.setColour (colour::ground.withAlpha (0.75f));
+                g.setColour (colour::label);
                 g.setFont (Look::semi (11.0f));
-                g.drawText ("C" + String (n / 12 - 2), r.withTop (r.getBottom() - 16.0f), Justification::centred, false);
+                g.drawText ("C" + String (n / 12 - 2), r.withTop (r.getBottom() - 18.0f).withHeight (14.0f), Justification::centred, false);
             }
         }
 }
@@ -935,16 +949,15 @@ PresetDisplay::PresetDisplay (DimmaProcessor& p) : Adjustable ("Preset"), proces
 
 void PresetDisplay::paint (Graphics& g)
 {
-    g.setColour (colour::well);
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
+    draw::window (g, getLocalBounds().toFloat());
     auto area = getLocalBounds().reduced (12, 0);
     const auto font = Look::semi (16.0f);
     g.setFont (font);
-    g.setColour (colour::text);
+    g.setColour (colour::glow);
     const int w = juce::jmin (area.getWidth(), (int) std::ceil (juce::GlyphArrangement::getStringWidth (font, name)) + 10);
     g.drawText (name, area.removeFromLeft (w), Justification::centredLeft, true);
     g.setFont (Look::medium (13.0f));
-    g.setColour (colour::label);
+    g.setColour (colour::dusk);
     g.drawText (modified ? String ("edited") : about, area.translated (0, 1), Justification::centredLeft, true);
 }
 
@@ -1009,17 +1022,16 @@ void PresetDisplay::refresh()
 //==============================================================================
 void Panel::paint (Graphics& g)
 {
-    g.setColour (colour::panel);
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+    draw::field (g, getLocalBounds().toFloat());
 
-    const auto font = Look::semi (15.0f);
+    const auto font = Look::plate (15.5f);
     auto title = getLocalBounds().reduced (14, 0).removeFromTop (34);
     g.setFont (font);
     g.setColour (colour::text);
     g.drawText (heading, title, Justification::centredLeft, false);
     title.removeFromLeft ((int) juce::GlyphArrangement::getStringWidth (font, heading) + 12);
     g.setFont (Look::medium (13.5f));
-    g.setColour (colour::lamp);
+    g.setColour (colour::alert);
     g.drawText (note, title, Justification::centredLeft, false);
 }
 
@@ -1062,30 +1074,29 @@ void HintLine::paint (Graphics& g)
 //==============================================================================
 void DimmaEditor::Content::paint (Graphics& g)
 {
-    // The name sinks into fog: solid at the top, cut by thickening bands on the way down.
-    juce::GlyphArrangement glyphs;
-    glyphs.addLineOfText (Look::semi (42.0f).withExtraKerningFactor (0.04f), "DIMMA", 20.0f, 52.0f);
-    juce::Path word;
-    glyphs.createPath (word);
-    const auto b = word.getBounds();
-
-    {
-        const Graphics::ScopedSaveState saved (g);
-        juce::Path visible;
-        float y = b.getY() - 1.0f;
-        for (const auto& [solid, gap] : { std::pair (15.0f, 1.0f), { 4.5f, 1.5f }, { 3.0f, 2.0f }, { 1.8f, 2.4f } })
-        {
-            visible.addRectangle (b.getX(), y, b.getWidth(), solid);
-            y += solid + gap;
-        }
-        g.reduceClipRegion (visible);
-        g.setGradientFill ({ colour::text, 0.0f, b.getY(), colour::sea, 0.0f, b.getBottom(), false });
-        g.fillPath (word);
-    }
+    // The name plate, riveted on.
+    const juce::Rectangle<float> plate (20.0f, 14.0f, 160.0f, 42.0f);
+    draw::window (g, plate);
+    draw::screw (g, { 28.0f, 35.0f }, 2.8f, 0.7f);
+    draw::screw (g, { 172.0f, 35.0f }, 2.8f, 2.2f);
+    g.setFont (Look::plate (25.0f));
+    g.setColour (colour::glow);
+    g.drawText ("Dimma", plate, Justification::centred, false);
 
     g.setFont (Look::medium (13.5f));
     g.setColour (colour::label);
-    g.drawText ("Dub chord synth", 21, 57, 160, 18, Justification::centredLeft, false);
+    g.drawText ("Dub chord synth", 21, 61, 160, 18, Justification::centredLeft, false);
+
+    for (int i = 0; i < 4; ++i)
+        draw::screw (g, { i % 2 == 0 ? 9.0f : (float) baseWidth - 9.0f, i < 2 ? 9.0f : (float) baseHeight - 30.0f }, 4.0f, 0.5f + 1.3f * (float) i);
+
+    g.setColour (colour::text); // the way the sound goes
+    for (const auto& p : arrows)
+    {
+        juce::Path arrow;
+        arrow.addTriangle (p.x + 1.0f, p.y - 5.0f, p.x + 1.0f, p.y + 5.0f, p.x + 7.0f, p.y);
+        g.fillPath (arrow);
+    }
 }
 
 DimmaEditor::DimmaEditor (DimmaProcessor& p)
@@ -1098,7 +1109,7 @@ DimmaEditor::DimmaEditor (DimmaProcessor& p)
     addAndMakeVisible (content);
     content.setInterceptsMouseClicks (false, true);
 
-    for (auto* c : std::initializer_list<juce::Component*> { &fog, &preset, &previousPreset, &nextPreset, &save, &undo, &redo, &panic, &randomiseAll })
+    for (auto* c : std::initializer_list<juce::Component*> { &fog, &meter, &preset, &previousPreset, &nextPreset, &save, &undo, &redo, &panic, &randomiseAll })
         content.addAndMakeVisible (c);
 
     addSection ("Rhythm", 5, std::nullopt, { { "rate", "Rate" }, { "swing", "Swing" }, { "gate", "Gate" }, { "accent", "Accent" }, { "prob", "Chance" } });
@@ -1127,6 +1138,9 @@ DimmaEditor::DimmaEditor (DimmaProcessor& p)
     randomPattern.onClick   = [this] { processor.randomise (Module::rhythm); };
     generate.onClick        = [this] { processor.generatePattern(); };
 
+    randomiseAll.tint = colour::lamp;
+    length.tint = trigger.tint = colour::section (0);
+    open.tint = colour::section (1);
     layOut();
     timerCallback();
 
@@ -1153,11 +1167,13 @@ DimmaEditor::Section& DimmaEditor::addSection (const String& title, int columns,
 {
     auto& s = sections.emplace_back();
     s.columns = columns;
+    const auto tint = colour::section (sections.size() - 1);
     s.panel = std::make_unique<Panel> (title);
     content.addAndMakeVisible (*s.panel);
     for (const auto& [id, label] : knobs)
     {
         s.knobs.push_back (std::make_unique<Knob> (processor, id, label));
+        s.knobs.back()->tint = tint;
         content.addAndMakeVisible (*s.knobs.back());
     }
     if (module)
@@ -1190,7 +1206,8 @@ void DimmaEditor::layOut()
     constexpr int margin = 20, gap = 8, full = baseWidth - 2 * margin;
 
     // Header
-    fog.setBounds (196, 14, 560, 66);
+    fog.setBounds (196, 14, 428, 66);
+    meter.setBounds (632, 14, 126, 66);
     previousPreset.setBounds (780, 14, 30, 34);
     preset.setBounds (814, 14, 332, 34);
     nextPreset.setBounds (1150, 14, 30, 34);
@@ -1211,11 +1228,11 @@ void DimmaEditor::layOut()
     nextPattern.setBounds (margin + 50, 222, 32, 30);
     randomPattern.setBounds (margin + 86, 222, 78, 30);
     generate.setBounds (margin + 168, 222, 80, 30);
-    steps.setBounds (margin + 266, 130, 520, 128);
+    steps.setBounds (margin + 256, 128, 540, 131);
     trigger.setBounds (margin + 90, 99, 158, 25);
-    length.setBounds (margin + 266 + 520 - 158, 99, 158, 25);
+    length.setBounds (margin + 256 + 540 - 158, 99, 158, 25);
     for (size_t i = 0; i < rhythm.knobs.size(); ++i)
-        rhythm.knobs[i]->setBounds (margin + 800 + (int) i * 70, 144, 70, 96);
+        rhythm.knobs[i]->setBounds (margin + 804 + (int) i * 70, 144, 70, 96);
 
     // Three rows share one column width, so knobs line up down the panel as far as they can.
     const auto row = [&] (size_t first, size_t last, int y, int height)
@@ -1236,6 +1253,9 @@ void DimmaEditor::layOut()
     };
     row (1, 2, 274, 140);
     row (3, 8, 422, 246);
+    content.arrows.clear();
+    for (size_t i = 3; i < 8; ++i)
+        content.arrows.push_back ({ (float) sections[i].panel->getRight(), 545.0f });
 
     const auto chord = sections[1].panel->getBounds();
     open.setBounds (chord.getRight() - 36 - 112, chord.getY() + 5, 108, 25);
@@ -1244,7 +1264,7 @@ void DimmaEditor::layOut()
     hint.setBounds (margin, 752, full - 20, 20);
 }
 
-void DimmaEditor::paint (Graphics& g) { g.fillAll (colour::ground); }
+void DimmaEditor::paint (Graphics& g) { draw::metal (g, getLocalBounds()); }
 
 void DimmaEditor::resized()
 {
@@ -1271,6 +1291,7 @@ void DimmaEditor::timerCallback()
     keys.refresh();
     preset.refresh();
     fog.refresh();
+    meter.show (fog.loudness());
     sections[1].panel->setNote (chordText());
     undo.setEnabled (processor.canUndo());
     redo.setEnabled (processor.canRedo());

@@ -50,6 +50,8 @@ public:
     void focusLost (FocusChangeType) override   { repaint(); }
     void resized() override {}
 
+    juce::Colour tint = colour::sea;
+
 private:
     bool overValue (juce::Point<int> p) const { return p.y > getHeight() - 22; }
     void showChoices();
@@ -75,6 +77,7 @@ class TextButton final : public juce::Button
 public:
     TextButton (const juce::String& name, const juce::String& hint) : Button (name) { setMouseClickGrabsKeyboardFocus (false); setTooltip (hint); }
     void paintButton (juce::Graphics&, bool over, bool down) override;
+    juce::Colour tint = colour::raised;
 };
 
 class ArrowButton final : public juce::Button
@@ -102,6 +105,7 @@ public:
     void adjust (int direction) override { choose (selected + direction); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    juce::Colour tint = colour::sea;
 protected:
     void show (int index);
     virtual void chosen (int index) = 0;
@@ -174,13 +178,14 @@ private:
 };
 
 //==============================================================================
-// The spectrum, drawn as banks of fog: older curves drift up and thin out.
+// The spectrum on a cathode ray tube: older curves drift up and fade.
 class FogDisplay final : public juce::Component
 {
 public:
     explicit FogDisplay (DimmaProcessor&);
     void paint (juce::Graphics&) override;
     void refresh();
+    float loudness() const { return std::sqrt (smoothed); }
 private:
     static constexpr int fftOrder = 11, fftSize = 1 << fftOrder, numPoints = 72, numBanks = 9;
     using Curve = std::array<float, numPoints>;
@@ -190,9 +195,21 @@ private:
     std::array<float, fftSize> history {};
     std::array<float, fftSize * 2> work {};
     int historyPos = 0, frame = 0;
+    float smoothed = 0.0f;
     Curve level {};
     std::array<Curve, numBanks> banks {};
     bool quiet = false;
+};
+
+// A needle, with some weight to it.
+class Meter final : public juce::Component
+{
+public:
+    Meter() { setInterceptsMouseClicks (false, false); setAccessible (false); }
+    void paint (juce::Graphics&) override;
+    void show (float loudness); // 40 times a second
+private:
+    float needle = 0.0f, speed = 0.0f, drawn = 0.0f;
 };
 
 //==============================================================================
@@ -273,6 +290,7 @@ private:
     struct Content final : public juce::Component
     {
         void paint (juce::Graphics&) override;
+        std::vector<juce::Point<float>> arrows;
     };
 
     struct Section
@@ -297,6 +315,7 @@ private:
     Content content;
 
     FogDisplay fog;
+    Meter meter;
     PresetDisplay preset;
     ArrowButton previousPreset { "Previous preset", false }, nextPreset { "Next preset", true };
     TextButton save { "Save", "Keep this sound as a preset file in Documents, Dimma Presets." },

@@ -105,14 +105,17 @@ function draw() {
   $("length").setAttribute("aria-label", `${steps().length} steps, tap for ${long ? 16 : 32}`);
   steps().forEach((level, i) => {
     const b = $("steps").children[i];
-    b.style.setProperty("--on", [0, 30, 62, 100][level]);
+    b.style.setProperty("--on", [0, 30, 64, 100][level]);
+    b.classList.toggle("off", level === 0);
     b.setAttribute("aria-label", `Step ${i + 1}, ${["rest", "ghost", "normal", "accent"][level]}`);
   });
   for (const [id, knob] of Object.entries(drawn)) {
     const p = PARAM[id], turn = toTurn(p, value(id)), text = write(p, value(id));
-    knob.arc.setAttribute("stroke-dasharray", `${turn * 75} 100`);
-    knob.hand.setAttribute("transform", `rotate(${-135 + turn * 270} 40 40)`);
-    knob.text.textContent = text;
+    for (const part of [knob.hand, knob.turns]) part.setAttribute("transform", `rotate(${-135 + turn * 270} 40 40)`);
+    if (knob.text.textContent !== text) {
+      if (knob.root.classList.contains("held")) click(p, turn, knob);
+      knob.text.textContent = text;
+    }
     knob.root.setAttribute("aria-valuenow", Math.round(turn * 100));
     knob.root.setAttribute("aria-valuetext", text);
   }
@@ -122,9 +125,11 @@ function draw() {
   $("octave").value = "C" + (base / 12 - 2);
 }
 
+const TINT = ["#e3ad35", "#ee9136", "#9dab45", "#45a39c", "#e0623a", "#ab77a8", "#5f9ccb", "#7f95b8", "#cfc6ae"]; // as in the plug-in
 function drawSection() {
   [...$("tabs").children].forEach((tab, i) => tab.setAttribute("aria-selected", i === section));
   const [name, module, knobs] = SECTIONS[section];
+  document.body.style.setProperty("--tint", TINT[section]);
   for (const id in drawn) delete drawn[id];
   $("knobs").replaceChildren(...Object.entries(knobs).map(([id, label]) => knob(id, label)));
   if (module !== null && Object.keys(knobs).length < 8) {
@@ -137,13 +142,35 @@ function drawSection() {
   draw();
 }
 
+// Bakelite with a printed scale: 0 to 10, or one mark for each item in a list.
+document.body.insertAdjacentHTML("beforeend", `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="skirt" x1=".3" y1="0" x2=".7" y2="1"><stop stop-color="#5b574d"/><stop offset="1" stop-color="#100f0c"/></linearGradient>
+  <linearGradient id="inner" x1=".3" y1="0" x2=".7" y2="1"><stop stop-color="#24221d"/><stop offset="1" stop-color="#3a372f"/></linearGradient>
+  <linearGradient id="sheen" x1=".3" y1="0" x2=".7" y2="1"><stop stop-color="#fff" stop-opacity=".4"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-opacity=".3"/></linearGradient>
+</defs></svg>`);
+function dial(marks) {
+  const scale = Array.from({ length: marks }, (_, i) => {
+    const end = i === 0 || i === marks - 1 || 2 * i === marks - 1;
+    return `<path d="M40 1v${end ? 6 : 4}" stroke-width="${end ? 2 : 1.3}" transform="rotate(${-135 + 270 * i / (marks - 1)} 40 40)"/>`;
+  }).join("");
+  return `<g stroke="#1d1b17">${scale}</g><ellipse cx="41" cy="44" rx="31" ry="31" opacity=".25"/><circle cx="40" cy="40" r="31" fill="url(#skirt)"/>
+    <g class="turns"><circle cx="40" cy="40" r="28.5" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="4.6" stroke-dasharray="1.6 3.997"/></g>
+    <circle cx="40" cy="40" r="25" fill="url(#inner)"/><circle class="cap" cx="40" cy="40" r="15.5"/><circle cx="40" cy="40" r="15.5" fill="url(#sheen)"/><path class="hand" d="M40 24.5v-15"/>`;
+}
+// A small click in the finger: for each item in a list, or each tenth of a scale.
+function click(p, turn, knob) {
+  const place = p.items ? Math.round(turn * (p.items.length - 1)) : Math.floor(turn * 10 + 1e-6);
+  if (knob.place !== undefined && knob.place !== place) Sound.tick(p.items ? 1 : 0);
+  knob.place = place;
+}
+
 // Knobs: drag up and down, tap a list to open it, double tap to reset -----------
 function knob(id, label) {
   const p = PARAM[id], root = make("div", "knob" + (p.items ? " list" : ""));
-  root.innerHTML = `<span></span><svg viewBox="0 0 80 80"><g transform="rotate(135 40 40)"><circle class="rim" cx="40" cy="40" r="34" pathLength="100" stroke-dasharray="75 100"/><circle class="arc" cx="40" cy="40" r="34" pathLength="100"/></g><circle cx="40" cy="40" r="25" fill="#2b3734"/><path class="hand" d="M40 18v10"/></svg><b></b>`;
+  root.innerHTML = `<span></span><svg viewBox="0 0 80 80">${dial(p.items ? p.items.length : 11)}</svg><b></b>`;
   root.firstChild.textContent = label;
   Object.assign(root, { tabIndex: 0, role: "slider", ariaLabel: `${SECTIONS[section][0]} ${label}`, ariaValueMin: 0, ariaValueMax: 100 });
-  drawn[id] = { root, arc: root.querySelector(".arc"), hand: root.querySelector(".hand"), text: root.querySelector("b") };
+  drawn[id] = { root, hand: root.querySelector(".hand"), turns: root.querySelector(".turns"), text: root.querySelector("b") };
 
   let from = null, tap = false, lastTap = 0;
   const show = () => {
@@ -313,6 +340,7 @@ function paint(i) {
   if (brush === null || i < 0 || steps()[i] === brush) return;
   now.steps = [...steps()];
   now.steps[i] = brush;
+  Sound.tick(1);
   put("pattern", OWN);
 }
 for (let i = 0; i < 32; ++i) {
@@ -416,7 +444,7 @@ $("tap").onpointerdown = (e) => {
   put("tempo", clamp(Math.round(600000 * (taps.length - 1) / (taps.at(-1) - taps[0])) / 10, PARAM.tempo.lo, PARAM.tempo.hi));
 };
 
-// Fog: the last couple of seconds of sound, drifting off -------------------------------
+// The screen: the spectrum, and the glow it leaves behind ------------------------------
 const FFT = 2048, real = new Float32Array(FFT), imag = new Float32Array(FFT);
 const hann = Float32Array.from({ length: FFT }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / FFT));
 function transform() { // in place, radix 2
@@ -455,10 +483,36 @@ function hear() {
 }
 const fog = $("fog"), pen = fog.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)");
 let lastFrame = 0, lit = "";
+
+// The needle has some weight: a third of a second to get there, a little past it, and back. 0 VU is -18 dB.
+const NEEDLE = { x: 62, y: 88, r: 70 }, onScale = (db) => 10 ** (db / 20 * 0.9) * 0.71, bend = (position) => -45 + 90 * position;
+{
+  const at = (turn, r) => { const a = turn * Math.PI / 180; return `${NEEDLE.x + r * Math.sin(a)} ${NEEDLE.y - r * Math.cos(a)}`; };
+  const arc = (a, b, rest) => `<path fill="none" d="M${at(bend(a), NEEDLE.r)}A${NEEDLE.r} ${NEEDLE.r} 0 0 1 ${at(bend(b), NEEDLE.r)}" ${rest}/>`;
+  const marks = [[-20, 20], [-10, 10], [-7, 7], [-5, 5], [-3, 3], [0, 0], [3, 3]].map(([db, name]) => {
+    const turn = bend(onScale(db)), [x, y] = at(turn, NEEDLE.r + 7).split(" "), ink = db < 0 ? "#1d1b17" : "#a8370f";
+    return `<path stroke="${ink}" stroke-width="1.2" d="M${at(turn, NEEDLE.r)}L${at(turn, NEEDLE.r + 4)}"/><text x="${x}" y="${+y + 1}" fill="${ink}">${name}</text>`;
+  }).join("");
+  $("vu").innerHTML = arc(0, 0.71, 'stroke="#1d1b17" stroke-width="1.2"') + arc(0.71, 1, 'stroke="#a8370f" stroke-width="3"') + marks
+    + `<text x="62" y="56" fill="#1d1b17" style="font:600 11px Jost">VU</text><path id="needle" d="M62 88V15" stroke="#1d1b17" stroke-width="1.5"/>`;
+}
+const needle = $("needle");
+let needleAt = 0, needleSpeed = 0, weighed = 0;
+function weigh(t) {
+  let sum = 0;
+  for (const x of Sound.wave) sum += x * x;
+  const target = clamp((Math.sqrt(sum / Sound.wave.length) * 7.94) ** 0.9 * 0.71, 0, 1.06);
+  for (let left = Math.min(0.1, (t - weighed) / 1000); left > 0; left -= 0.01) {
+    needleSpeed += (190 * (target - needleAt) - 21 * needleSpeed) * 0.01;
+    needleAt = clamp(needleAt + needleSpeed * 0.01, -0.01, 1.08);
+  }
+  weighed = t;
+  needle.setAttribute("transform", `rotate(${bend(needleAt).toFixed(2)} ${NEEDLE.x} ${NEEDLE.y})`);
+}
 function line(heights, lift) {
   const { width: w, height: h } = fog;
   pen.beginPath();
-  for (let b = 0; b < BANDS; ++b) pen.lineTo(b / (BANDS - 1) * w, h * 0.96 - heights[b] * h * 0.66 - lift);
+  for (let b = 0; b < BANDS; ++b) pen.lineTo(b / (BANDS - 1) * w, h * 0.95 - heights[b] * h * 0.62 - lift);
 }
 function frame(t) {
   requestAnimationFrame(frame);
@@ -467,20 +521,21 @@ function frame(t) {
   hear();
   if (!still.matches) { ridges.unshift(level); ridges.length = Math.min(ridges.length, 48); }
   const { width: w, height: h } = fog;
+  const dot = w / fog.clientWidth, square = h / 4;
   pen.clearRect(0, 0, w, h);
-  pen.lineWidth = w / fog.clientWidth;
+  pen.fillStyle = "rgba(159,232,143,.13)";
+  for (let y = square; y < h - 2; y += square) pen.fillRect(0, y, w, dot);
+  for (let x = square; x < w - 2; x += square) pen.fillRect(x, 0, dot, h);
   for (let i = ridges.length - 1; i > 0; i -= 4) {
-    line(ridges[i], i / 48 * h * 0.3);
-    pen.strokeStyle = `rgba(127,184,169,${0.42 * (1 - i / 48) ** 1.5})`;
+    line(ridges[i], i / 48 * h * 0.25);
+    pen.lineWidth = dot;
+    pen.strokeStyle = `rgba(159,232,143,${0.4 * (1 - i / 48) ** 1.5})`;
     pen.stroke();
   }
   line(level, 0);
-  pen.lineTo(w, h); pen.lineTo(0, h);
-  const shade = pen.createLinearGradient(0, h * 0.2, 0, h);
-  shade.addColorStop(0, "rgba(127,184,169,.42)"); shade.addColorStop(1, "rgba(127,184,169,0)");
-  pen.fillStyle = shade; pen.fill();
-  line(level, 0);
-  pen.lineWidth *= 1.6; pen.strokeStyle = "#e4e9e3"; pen.stroke();
+  pen.lineWidth = 6 * dot; pen.strokeStyle = "rgba(159,232,143,.2)"; pen.stroke();
+  pen.lineWidth = 1.7 * dot; pen.strokeStyle = "#bff2b3"; pen.stroke();
+  weigh(t);
 
   const [step, root, ...notes] = Sound.state, say = [step, root, notes, value("chord")].join();
   if (say === lit) return;

@@ -10,6 +10,9 @@ Idén och upplägget kommer från [DUBZY SYNTH](https://github.com/xguidosantiag
 ackordsynt med stegmönster och samma sorts effekter i kedjan. Koden, presetsen och utseendet är
 gjorda från grunden, utan att titta i dess källkod.
 
+Den ser ut som ett mätinstrument från 70-talet: borstad plåt, bakelitrattar, mekaniska tangenter,
+katodstrålerör och VU-mätare. På telefonen känns rattarnas lägen i fingret.
+
 ## Så funkar den
 
 | Del | Vad den gör |
@@ -116,5 +119,5 @@ Licensen gäller den här mappen, inte resten av repot.
 - Musik du gör med Dimma är din och berörs inte.
 - Länken till källkoden finns i presetmenyn, i `Source/PluginEditor.cpp` och `Mobile/web/index.html`.
   Flyttar koden ska båda ändras.
-- [JUCE](https://juce.com) används under AGPLv3, typsnittet Barlow under
-  [SIL Open Font License](Resources/Barlow-OFL.txt).
+- [JUCE](https://juce.com) används under AGPLv3, typsnitten Barlow och Jost under
+  SIL Open Font License ([Barlow](Resources/Barlow-OFL.txt), [Jost](Resources/Jost-OFL.txt)).

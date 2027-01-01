@@ -246,7 +246,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (colour::ground);
+        draw::metal (g, getLocalBounds());
         const auto line = [&] (const String& s, juce::Rectangle<float> r, juce::Colour c, float size, bool bold)
         {
             g.setColour (c);
@@ -255,7 +255,7 @@ public:
         };
 
         g.setColour (colour::text);
-        g.setFont (Look::semi (22.0f));
+        g.setFont (Look::plate (22.0f));
         g.drawText ("Launch Control XL 3", 20, 16, 500, 30, juce::Justification::centredLeft, false);
         g.setFont (Look::medium (15.0f));
         g.setColour (colour::label);
@@ -268,17 +268,11 @@ public:
             const auto& c = Surface::knob (surface.page, i);
             const juce::Rectangle<float> cell (left + width * (float) (i % 8), 84.0f + 108.0f * (float) (i / 8), width, 100.0f);
             const auto dial = cell.withSizeKeepingCentre (38.0f, 38.0f).withY (cell.getY() + 4.0f);
-            const float from = -2.4f, to = from + 4.8f * surface.position (c);
-            juce::Path ring, value;
-            ring.addCentredArc (dial.getCentreX(), dial.getCentreY(), 19.0f, 19.0f, 0.0f, from, -from, true);
-            value.addCentredArc (dial.getCentreX(), dial.getCentreY(), 19.0f, 19.0f, 0.0f, from, to, true);
-            g.setColour (colour::track);
-            g.strokePath (ring, juce::PathStrokeType (4.0f));
-            g.setColour (surface.lastTouched == 13 + i ? colour::lamp : juce::Colour (c.colour));
-            g.strokePath (value, juce::PathStrokeType (4.0f));
+            const bool touched = surface.lastTouched == 13 + i;
+            draw::dial (g, dial.getCentre(), 22.0f, surface.position (c), 11, touched ? colour::lamp : juce::Colour (c.colour), touched, false);
             line (String (c.section), cell.withTop (cell.getY() + 46.0f).withHeight (16.0f), colour::label, 12.5f, false);
             line (c.name, cell.withTop (cell.getY() + 61.0f).withHeight (18.0f), colour::text, 14.5f, true);
-            line (surface.valueText (c), cell.withTop (cell.getY() + 78.0f).withHeight (16.0f), colour::sea, 13.0f, false);
+            line (surface.valueText (c), cell.withTop (cell.getY() + 78.0f).withHeight (16.0f), colour::label, 13.0f, false);
         }
 
         for (int i = 0; i < Surface::numFaders; ++i)
@@ -287,14 +281,16 @@ public:
             const juce::Rectangle<float> cell (left + width * (float) i, 416.0f, width, 176.0f);
             const auto slot = cell.withSizeKeepingCentre (6.0f, 108.0f).withY (cell.getY() + 6.0f);
             const float y = slot.getBottom() - slot.getHeight() * surface.position (c);
-            g.setColour (colour::track);
-            g.fillRoundedRectangle (slot, 3.0f);
+            draw::window (g, slot.expanded (2.0f));
             g.setColour (surface.lastTouched == 5 + i ? colour::lamp : juce::Colour (c.colour));
             g.fillRoundedRectangle (slot.withTop (y), 3.0f);
-            g.fillRoundedRectangle (slot.getCentreX() - 17.0f, y - 5.0f, 34.0f, 10.0f, 3.0f);
+            const juce::Rectangle<float> cap (slot.getCentreX() - 17.0f, y - 6.0f, 34.0f, 12.0f);
+            draw::key (g, cap, surface.lastTouched == 5 + i ? colour::lamp : juce::Colour (c.colour), {});
+            g.setColour (colour::text);
+            g.fillRect (cap.reduced (2.0f, 0.0f).withSizeKeepingCentre (30.0f, 1.2f).translated (0.0f, -1.0f));
             line (String (c.section), cell.withTop (cell.getBottom() - 54.0f).withHeight (16.0f), colour::label, 12.5f, false);
             line (c.name, cell.withTop (cell.getBottom() - 39.0f).withHeight (18.0f), colour::text, 14.5f, true);
-            line (surface.valueText (c), cell.withTop (cell.getBottom() - 22.0f).withHeight (16.0f), colour::sea, 13.0f, false);
+            line (surface.valueText (c), cell.withTop (cell.getBottom() - 22.0f).withHeight (16.0f), colour::label, 13.0f, false);
         }
 
         const auto steps = surface.pads == Surface::Pads::steps;
@@ -302,9 +298,8 @@ public:
         {
             const auto r = juce::Rectangle<float> (left + width * (float) (i % 8), 612.0f + 58.0f * (float) (i / 8), width, 50.0f).reduced (4.0f, 0.0f);
             const bool lit = surface.padLit (i);
-            g.setColour (lit ? colour::lamp : colour::raised);
-            g.fillRoundedRectangle (r, 4.0f);
-            line ((steps ? "Step " : "") + surface.padText (i), r, lit ? colour::ground : colour::text, 15.0f, true);
+            draw::key (g, r, lit ? colour::lamp : colour::raised, { .over = false, .sunk = lit });
+            line ((steps ? "Step " : "") + surface.padText (i), r, colour::text, 15.0f, true);
         }
 
         // The buttons down the left side, and what Shift makes of them.
@@ -368,7 +363,7 @@ public:
 
     void showMap() { map.setVisible (true); }
 
-    void paint (juce::Graphics& g) override { g.fillAll (colour::ground); }
+    void paint (juce::Graphics& g) override { draw::metal (g, getLocalBounds()); }
 
     void resized() override
     {
@@ -454,9 +449,8 @@ private:
         void setLit (bool l) { if (lit != l) { lit = l; repaint(); } }
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
-            g.setColour (lit || down ? colour::lamp : over ? colour::raised.brighter (0.15f) : colour::raised);
-            g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
-            g.setColour (lit || down ? colour::ground : colour::text);
+            draw::key (g, getLocalBounds().toFloat(), lit || down ? colour::lamp : colour::raised, { .over = over, .sunk = lit || down });
+            g.setColour (colour::text);
             g.setFont (Look::semi (13.5f));
             g.drawText (getName(), getLocalBounds(), juce::Justification::centred, false);
         }

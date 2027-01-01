@@ -10,7 +10,7 @@ struct DimmaApp: App {
                 .background(Color("Ground"))
                 .persistentSystemOverlays(.hidden)
                 .defersSystemGestures(on: .bottom)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
         }
     }
 }
@@ -42,6 +42,7 @@ struct Screen: UIViewRepresentable {
 final class Link: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     private let player = Player()
     private let dice = Dice()
+    private let light = UISelectionFeedbackGenerator(), firm = UIImpactFeedbackGenerator(style: .rigid)
     private weak var view: WKWebView?
     private var clock: CADisplayLink?
 
@@ -88,6 +89,7 @@ final class Link: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegat
         switch what {
         case "set": player.set(values: floats(1), steps: floats(2).map { Int32($0) })
         case "note": player.note(whole(1), velocity: whole(2))
+        case "tick": whole(1) == 0 ? light.selectionChanged() : firm.impactOccurred(intensity: 0.6)
         case "panic": player.panic()
         case "roll": return (await dice.roll(floats(1), module: whole(2), seed: seed(3)).map { NSNumber(value: $0) }, nil)
         case "pattern": return (await dice.pattern(length: whole(1), seed: seed(2)).map { NSNumber(value: $0) }, nil)

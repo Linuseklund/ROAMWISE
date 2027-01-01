@@ -46,11 +46,12 @@ juce_add_plugin(Dimma
 juce_add_binary_data(DimmaFonts
     HEADER_NAME DimmaFontsData.h
     NAMESPACE DimmaFonts
-    SOURCES Resources/Barlow-Medium.ttf Resources/Barlow-SemiBold.ttf)
+    SOURCES Resources/Barlow-Medium.ttf Resources/Barlow-SemiBold.ttf Resources/Jost-SemiBold.ttf)
 
 target_sources(Dimma PRIVATE
     Source/Dice.cpp
     Source/Engine.cpp
+    Source/Look.cpp
     Source/Params.cpp
     Source/PluginEditor.cpp
     Source/PluginProcessor.cpp
