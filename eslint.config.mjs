@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Third-party builds used by the Grimas page.
+    "grimas/vendor/**",
   ]),
 ]);
 
