@@ -13,7 +13,7 @@ const phone = matchMedia('(max-width:760px)');
 const IDLE = phone.matches ? 'Pull the face. Drag beside it to turn the head.' : 'Pull a brow, an eyelid, a cheek, a lip or the chin. Drag beside the face to turn the head.';
 
 let face;
-try { face = await loadFace('face.bin', b => say(`Loading the face… ${(b / 1048576).toFixed(1)} of 2.5 MB`)); }
+try { face = await loadFace('face.json', b => say(`Loading the face… ${(b / 1048576).toFixed(1)} of 3.3 MB`)); }
 catch (e) { say('The face could not be loaded. Check the connection and reload the page.'); throw e; }
 let look;
 try { look = new Look($('view'), face); }

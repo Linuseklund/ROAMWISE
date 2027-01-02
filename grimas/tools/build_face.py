@@ -1,14 +1,14 @@
-"""Pack ICT-FaceKit (github.com/USC-ICT/ICT-FaceKit, MIT) into face.bin.
+"""Pack ICT-FaceKit (github.com/USC-ICT/ICT-FaceKit, MIT) into face.json.
 
     pip install numpy trimesh embreex
-    python tools/build_face.py path/to/ICT-FaceKit/FaceXModel face.bin
+    python tools/build_face.py path/to/ICT-FaceKit/FaceXModel face.json
 
 Keeps the skin, mouth, teeth and eyeballs; drops the extra Unreal eye meshes and
 the lashes. Each expression is stored sparsely, as the vertices it moves. Also
 bakes soft shading (ambient occlusion) for a closed and an open mouth, and marks
 which part of the face every vertex belongs to, so the page knows what you grab.
 """
-import json, os, struct, sys
+import base64, json, os, struct, sys
 import numpy as np, trimesh
 
 src, out = sys.argv[1], sys.argv[2]
@@ -123,5 +123,6 @@ for s in SHAPES:
     head["shapes"].append({"name": s, "count": len(i), "q": q, "index": put(i.astype("<u2")), "delta": put(np.round(dd[i] / q).astype("<i2"))})
 head["landmarks"] = np.round(neutral[MP], 3).tolist()
 h = json.dumps(head, separators=(",", ":")).encode(); h += b" " * (-len(h) % 4)
-open(out, "wb").write(struct.pack("<I", len(h)) + h + blob)
+# Base64 inside JSON: some hosts refuse or block unknown binary files.
+open(out, "w").write(json.dumps({"source": "USC-ICT/ICT-FaceKit, MIT", "data": base64.b64encode(struct.pack("<I", len(h)) + h + blob).decode()}))
 print("wrote", out, os.path.getsize(out))

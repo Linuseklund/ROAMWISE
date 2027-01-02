@@ -24,7 +24,7 @@ Keys: Space play, R record, L layer, B blink, M both sides, 0 to 9 expressions, 
 | `look.js` | Clay material, light, painted brows, camera |
 | `save.js` | MP4, PNG, CSV and take files |
 | `app.js` | The page itself |
-| `face.bin` | The model, packed by `tools/build_face.py` |
+| `face.json` | The model, packed by `tools/build_face.py` |
 
 ## Credits
 

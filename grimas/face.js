@@ -1,4 +1,4 @@
-// The ICT face: loads face.bin, mixes expressions, bends the neck, finds what the pointer hits.
+// The ICT face: loads face.json, mixes expressions, bends the neck, finds what the pointer hits.
 
 export const HEAD = ['headYaw', 'headPitch', 'headRoll'];
 const PIVOT = [0, -7, -1];                       // where the neck bends, in cm
@@ -17,7 +17,9 @@ export async function loadFace(url, onBytes) {
       parts.push(value); got += value.length; onBytes?.(got);
     }
   } else parts.push(new Uint8Array(await res.arrayBuffer()));
-  return new Face(await new Blob(parts).arrayBuffer());
+  const text = atob(JSON.parse(await new Blob(parts).text()).data), bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  return new Face(bytes.buffer);
 }
 
 export class Face {
