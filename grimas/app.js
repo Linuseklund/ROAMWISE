@@ -9,8 +9,8 @@ const $ = id => document.getElementById(id), clamp = (v, a, b) => Math.min(b, Ma
 const ease = t => (t = clamp(t, 0, 1), t * t * (3 - 2 * t));
 const say = t => { if ($('status').textContent !== t) $('status').textContent = t; };
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-const phone = matchMedia('(max-width:760px)');
-const IDLE = phone.matches ? 'Pull the face. Drag beside it to turn the head.' : 'Pull a brow, an eyelid, a cheek, a lip or the chin. Drag beside the face to turn the head.';
+const phone = matchMedia('(max-width:760px),(max-height:520px)');
+const IDLE = matchMedia('(max-width:760px)').matches ? 'Pull the face. Drag beside it to turn the head.' : 'Pull a brow, an eyelid, a cheek, a lip or the chin. Drag beside the face to turn the head.';
 
 let face;
 try { face = await loadFace('face.json', b => say(`Loading the face… ${(b / 1048576).toFixed(1)} of 3.3 MB`)); }
